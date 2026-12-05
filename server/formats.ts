@@ -195,7 +195,13 @@ export const pickStructure = (
   const chosen = getStructureById(prefs.structure);
   if (chosen && !chosen.forFormat) return chosen;
 
-  const all = STRUCTURES.filter((s) => fits(s, prefs, partner));
+  let all = STRUCTURES.filter((s) => fits(s, prefs, partner));
+  // Ab 14 Personen nur noch Strukturen mit eingebauter Rotation (Live-Test: Leitern/Chipper
+  // ueberbuchen bei 16 Personen KBs/Plates auch nach der Korrekturrunde)
+  if (prefs.participants >= 14) {
+    const friendly = all.filter((s) => s.groupFriendly);
+    if (friendly.length > 0) all = friendly;
+  }
   const recent = new Set(recentStructureIds.slice(0, 3));
   let pool = all.filter((s) => !recent.has(s.id));
   if (pool.length === 0) pool = all.filter((s) => s.id !== recentStructureIds[0]);
