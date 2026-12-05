@@ -5,7 +5,7 @@ import { COACH_IMAGES } from '../utils/constants';
 import { TimerIcon, ActivityIcon, FlameIcon, TrophyIcon, CloudSunIcon, UserIcon, ClipboardIcon, ShareIcon, WhatsAppIcon, RefreshCwIcon, MessageCircleIcon, XIcon, GripVerticalIcon, DumbbellIcon, RefreshIcon, ChevronUpIcon, ChevronDownIcon, CheckCircleIcon, Edit2Icon, PlusIcon, TrashIcon, SaveIcon, InfoIcon, PrinterIcon, MaximizeIcon } from './Icons';
 import { toPng, toBlob } from 'html-to-image';
 import { PosterSectionBlocks, PosterBlockContext, PosterSectionKey } from './poster/blockRenderers';
-import { replaceExerciseInSection, removeExerciseFromSection, appendExerciseToSection, reorderExercisesInSection } from '../utils/blocks';
+import { replaceExerciseInSection, removeExerciseFromSection, appendExerciseToSection, reorderExercisesInSection, estimateSectionWeight, formatSectionLines, hasStructuredBlocks, getSectionBlocks, describeBlockText } from '../utils/blocks';
 
 interface WorkoutDisplayProps {
   plan: WorkoutPlan;
@@ -293,6 +293,22 @@ const CoachSectionCard = ({
         </div>
       )}
 
+      {/* Ablauf / Block-Struktur (nur wenn der Abschnitt strukturierte Blocks hat) */}
+      {hasStructuredBlocks(section) && (
+        <div className="mb-4 bg-black/40 rounded-lg border border-gray-800 p-3.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-hyrox-yellow mb-2">Ablauf</div>
+          <ol className="space-y-1 text-sm text-gray-200 list-decimal list-inside">
+            {getSectionBlocks(section).map((block, bIdx) => (
+              <li key={bIdx}>
+                <span className="font-semibold">{describeBlockText(block) || 'Block'}</span>
+                <span className="text-gray-500">{' '}({block.exercises.map((e) => e.name).join(', ')})</span>
+                {block.note && <span className="block text-xs text-gray-400 italic ml-5">{block.note}</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {/* Stationsplan & Zirkel-Einteilung (falls vorhanden) */}
       {section.stations && section.stations.length > 0 && (
         <div className="mb-4 bg-black/50 rounded-lg border border-gray-800 p-3.5">
@@ -380,9 +396,13 @@ type PosterDensity = 'comfortable' | 'compact' | 'dense' | 'ultraDense';
 const POSTER_DENSITY_ORDER: PosterDensity[] = ['comfortable', 'compact', 'dense', 'ultraDense'];
 
 const estimateInitialDensity = (plan: WorkoutPlan, isEditing?: boolean): PosterDensity => {
+  // Startwert nach Platzbedarf der Blocks (Kopfzeilen, Rahmen, Rep-Leisten zaehlen mit).
+  // Im Editiermodus werden Blocks als flache Liste gezeigt -> nur Uebungen zaehlen.
+  const sectionWeight = (sec: WorkoutSection | null | undefined) =>
+    !sec ? 0 : isEditing ? sec.exercises.length : estimateSectionWeight(sec);
   const totalExercises =
-    plan.workout1.exercises.length +
-    (plan.workout2?.exercises.length || 0) +
+    sectionWeight(plan.workout1) +
+    sectionWeight(plan.workout2) +
     (isEditing ? plan.warmup.exercises.length : 0);
   if (totalExercises > 13) return 'ultraDense';
   if (totalExercises > 9) return 'dense';
@@ -690,7 +710,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
   const blockCtx = (sectionKey: PosterSectionKey, tooltipPrefix: string): PosterBlockContext => ({
     sectionKey,
     tooltipPrefix,
-    styles: { listSpacing: styles.listSpacing, weightFontSize: styles.weightFontSize, listGridStyle, repsStyle, nameStyle },
+    styles: { listSpacing: styles.listSpacing, weightFontSize: styles.weightFontSize, listGridStyle, repsStyle, nameStyle, accentSize: styles.subHeaderSize },
     isRx,
     isEditing: Boolean(isEditing),
     swapping,
@@ -1339,8 +1359,8 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
 
     const shareText = `HYROX WORKOUT ${plan.scheduledDate}\n` +
       `WORKOUT 1: ${plan.workout1.title}\n` +
-      plan.workout1.exercises.map(e => `- ${e.reps} ${e.name} ${e.weight || ''}`).join('\n') + 
-      (plan.workout2 ? `\nWORKOUT 2: ${plan.workout2.title}\n` + plan.workout2.exercises.map(e => `- ${e.reps} ${e.name} ${e.weight || ''}`).join('\n') : '') +
+      formatSectionLines(plan.workout1).join('\n') + 
+      (plan.workout2 ? `\nWORKOUT 2: ${plan.workout2.title}\n` + formatSectionLines(plan.workout2).join('\n') : '') +
       `\n"${plan.quote}"`;
 
     try {

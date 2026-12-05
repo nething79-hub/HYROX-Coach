@@ -188,16 +188,119 @@ export const reorderExercisesInSection = <T extends WorkoutSection>(section: T, 
   return { ...section, exercises, blocks };
 };
 
+// ---------------------------------------------------------------------------
+// Beschreibung eines Blocks (Kopfzeile auf dem Poster, Coach-Ansicht, Share-Text)
+// ---------------------------------------------------------------------------
+
+const PARTNER_LABELS: Record<PartnerMode, string> = {
+  ygig: 'YGIG',
+  split: 'Split',
+  synchro: 'Synchro',
+};
+
+/** "3" -> "3 Rounds", "5 Runden" bleibt. */
+export const formatRounds = (rounds?: string): string | undefined => {
+  if (!rounds) return undefined;
+  return /^\d+$/.test(rounds.trim()) ? `${rounds.trim()} Rounds` : rounds.trim();
+};
+
+/** "21-15-9", "21 / 15 / 9", "10,8,6" -> ["21","15","9"] */
+export const parseRepScheme = (scheme?: string): string[] => {
+  if (!scheme) return [];
+  return scheme
+    .split(/\s*(?:-|–|—|\/|,|→|>)\s*|\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+};
+
+export interface BlockDescription {
+  /** Ueberschrift, z.B. "EMOM", "AMRAP", "Buy-in" (leer = keine Kopfzeile) */
+  title?: string;
+  /** Hervorgehobener Wert, z.B. die AMRAP-Zeit "12`" */
+  highlight?: string;
+  /** Kleine Zusatzinfos, z.B. ["40s` on", "20s` off", "8 Rounds"] */
+  chips: string[];
+  /** Einzelne Stufen eines Rep-Schemas (nur ladder) */
+  ladder: string[];
+}
+
+export const describeBlock = (block: WorkoutBlock): BlockDescription => {
+  const chips: string[] = [];
+  const rounds = formatRounds(block.rounds);
+
+  switch (block.type) {
+    case 'interval': {
+      const hasRest = Boolean(block.restTime);
+      const title = block.label || (hasRest ? 'Intervals' : 'EMOM');
+      if (block.workTime && hasRest) {
+        chips.push(`${block.workTime} on`, `${block.restTime} off`);
+      } else if (block.workTime) {
+        chips.push(`Every ${block.workTime}`);
+      }
+      if (rounds) chips.push(rounds);
+      return { title, chips, ladder: [] };
+    }
+    case 'amrap': {
+      if (rounds) chips.push(rounds);
+      return { title: block.label || 'AMRAP', highlight: block.timeCap, chips, ladder: [] };
+    }
+    case 'ladder': {
+      if (rounds) chips.push(rounds);
+      if (block.timeCap) chips.push(`Cap ${block.timeCap}`);
+      return { title: block.label || 'For Time', chips, ladder: parseRepScheme(block.repScheme) };
+    }
+    case 'buyin': {
+      return { title: block.label || 'Buy-in', chips, ladder: [] };
+    }
+    default: {
+      // list, partner, stations: Kopfzeile nur wenn Infos vorhanden
+      if (block.partnerMode) chips.push(PARTNER_LABELS[block.partnerMode]);
+      if (rounds) chips.push(rounds);
+      if (block.workTime) chips.push(block.workTime);
+      if (block.timeCap) chips.push(`Cap ${block.timeCap}`);
+      return { title: block.label, chips, ladder: [] };
+    }
+  }
+};
+
+/** Einzeilige Textform, z.B. "EMOM · Every 1` · × 12 Rounds" (fuer Share-Text / Coach-Karte). */
+export const describeBlockText = (block: WorkoutBlock): string => {
+  const d = describeBlock(block);
+  return [d.title, d.highlight, d.ladder.length ? d.ladder.join('-') : undefined, ...d.chips]
+    .filter(Boolean)
+    .join(' · ');
+};
+
 /**
- * Grobe Hoehen-Gewichtung eines Blocks fuer die Poster-Dichte.
- * Phase 1: entspricht der Uebungsanzahl (+1 fuer Kopfzeile), damit sich das
- * heutige Layout nicht aendert. Spaetere Blocktypen geben hier mehr/weniger zurueck.
+ * Grobe Hoehen-Gewichtung eines Blocks fuer die Poster-Dichte
+ * (Startwert; das Poster misst danach selbst nach und verkleinert bei Bedarf).
+ * Ein schlichter list-Block ohne Kopfzeile zaehlt wie bisher nur seine Uebungen.
  */
 export const estimateBlockWeight = (block: WorkoutBlock): number => {
-  const base = block.exercises.length;
-  const hasHeader = Boolean(block.label || block.rounds || block.workTime || block.timeCap || block.repScheme);
-  return base + (hasHeader ? 1 : 0);
+  const d = describeBlock(block);
+  let weight = block.exercises.length;
+  if (d.title || d.chips.length > 0) weight += 1;
+  if (d.ladder.length > 0) weight += 1;
+  if (block.type === 'amrap' || block.type === 'buyin') weight += 0.5; // Rahmen
+  if (block.note) weight += 0.5;
+  return weight;
 };
 
 export const estimateSectionWeight = (section: WorkoutSection | null | undefined): number =>
   getSectionBlocks(section).reduce((sum, b) => sum + estimateBlockWeight(b), 0);
+
+/**
+ * Textzeilen eines Abschnitts fuer Share-Text u.ae.
+ * Legacy-Abschnitte ergeben exakt die bisherigen "- reps name weight"-Zeilen.
+ */
+export const formatSectionLines = (section: WorkoutSection | null | undefined): string[] => {
+  const lines: string[] = [];
+  for (const block of getSectionBlocks(section)) {
+    const header = describeBlockText(block);
+    if (header) lines.push(`[${header}]`);
+    if (block.note) lines.push(block.note);
+    for (const e of block.exercises) lines.push(`- ${e.reps} ${e.name} ${e.weight || ''}`);
+  }
+  return lines;
+};

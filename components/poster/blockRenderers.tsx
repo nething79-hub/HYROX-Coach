@@ -1,6 +1,6 @@
 import React from 'react';
 import { BlockType, Exercise, WorkoutBlock, WorkoutPlan, WorkoutSection } from '../../types';
-import { getBlockOffsets, getSectionBlocks } from '../../utils/blocks';
+import { describeBlock, getBlockOffsets, getSectionBlocks } from '../../utils/blocks';
 import { adjustRepsString, getWeightToDisplay } from '../../utils/exerciseFormat';
 import { ChevronUpIcon, ChevronDownIcon, InfoIcon, RefreshCwIcon, TrashIcon } from '../Icons';
 
@@ -8,9 +8,9 @@ import { ChevronUpIcon, ChevronDownIcon, InfoIcon, RefreshCwIcon, TrashIcon } fr
  * Block-Registry fuer das Athlete Poster.
  *
  * Jeder Blocktyp (siehe types.ts -> BlockType) bekommt hier seine eigene
- * Darstellung. Phase 1: alle Typen nutzen noch den klassischen Listen-Renderer,
- * damit das Poster exakt wie bisher aussieht. Neue Darstellungen werden in
- * BLOCK_RENDERERS eingetragen, ohne das Poster selbst anzufassen.
+ * Darstellung. Neue Darstellungen werden in BLOCK_RENDERERS eingetragen,
+ * ohne das Poster selbst anzufassen. Ein schlichter list-Block ohne
+ * Zusatzinfos sieht exakt aus wie die bisherige Poster-Liste.
  */
 
 export type PosterSectionKey = 'workout1' | 'workout2';
@@ -22,6 +22,8 @@ export interface PosterBlockStyles {
   listGridStyle: string;
   repsStyle: string;
   nameStyle: string;
+  /** Schriftgroesse fuer Block-Ueberschriften (z.B. "text-lg") */
+  accentSize: string;
 }
 
 /** Alles, was ein Block-Renderer vom Poster braucht. */
@@ -52,7 +54,7 @@ export interface BlockRendererProps {
 // Eine Uebungszeile (identisch zur bisherigen Darstellung im Poster)
 // ---------------------------------------------------------------------------
 
-export const ExerciseRow: React.FC<{ ex: Exercise; index: number; ctx: PosterBlockContext }> = ({ ex, index: i, ctx }) => {
+export const ExerciseRow: React.FC<{ ex: Exercise; index: number; ctx: PosterBlockContext; slotLabel?: string }> = ({ ex, index: i, ctx, slotLabel }) => {
   const { sectionKey, tooltipPrefix, styles, isRx, isEditing, swapping, activeTooltip, setActiveTooltip, onSwap, onRepUpdate, updateExercise, removeExercise } = ctx;
   const isSwapping = swapping === `${sectionKey}-${i}`;
   const tooltipId = `${tooltipPrefix}-${i}`;
@@ -101,6 +103,9 @@ export const ExerciseRow: React.FC<{ ex: Exercise; index: number; ctx: PosterBlo
         ) : (
           <>
             <div className="flex items-center gap-1 group/info relative min-w-0">
+              {slotLabel && (
+                <span className="font-display text-hyrox-yellow/90 uppercase tracking-wider text-[0.8em] leading-none mr-0.5 whitespace-nowrap">{slotLabel}</span>
+              )}
               <span className="break-words min-w-0">{ex.name}</span>
               {ex.techniqueCue && (
                 <div className="relative flex items-center hide-on-export">
@@ -151,28 +156,121 @@ export const ExerciseRow: React.FC<{ ex: Exercise; index: number; ctx: PosterBlo
 // Renderer
 // ---------------------------------------------------------------------------
 
-/** Klassische Liste: genau die bisherige Poster-Darstellung. */
-export const ListBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => (
+/** Kopfzeile eines Blocks: Titel, hervorgehobener Wert und kleine Infos. */
+const BlockHeader: React.FC<{ block: WorkoutBlock; ctx: PosterBlockContext; showHighlight?: boolean }> = ({ block, ctx, showHighlight = true }) => {
+  const d = describeBlock(block);
+  if (!d.title && d.chips.length === 0 && !(showHighlight && d.highlight)) return null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1 min-w-0">
+      {d.title && (
+        <span className={`font-display font-bold uppercase tracking-wider text-white leading-none ${ctx.styles.accentSize}`}>{d.title}</span>
+      )}
+      {showHighlight && d.highlight && (
+        <span className={`font-display font-bold text-hyrox-yellow leading-none ${ctx.styles.accentSize}`}>{d.highlight}</span>
+      )}
+      {d.chips.map((chip, i) => (
+        <span key={i} className={`tracking-wide text-white/70 whitespace-nowrap ${ctx.styles.weightFontSize}`}>
+          {i > 0 || d.title || (showHighlight && d.highlight) ? <span className="text-hyrox-yellow mr-1.5">•</span> : null}
+          {chip}
+        </span>
+      ))}
+    </div>
+  );
+};
+
+const BlockNote: React.FC<{ block: WorkoutBlock; ctx: PosterBlockContext }> = ({ block, ctx }) =>
+  block.note ? (
+    <p className={`italic text-white/60 mt-0.5 break-words ${ctx.styles.weightFontSize}`}>{block.note}</p>
+  ) : null;
+
+const ExerciseList: React.FC<{ block: WorkoutBlock; offset: number; ctx: PosterBlockContext; slotLabels?: (string | undefined)[] }> = ({ block, offset, ctx, slotLabels }) => (
   <ul className={`${ctx.styles.listSpacing} pl-1 ml-1 mt-1 list-none`}>
     {block.exercises.map((ex, j) => (
-      <ExerciseRow key={offset + j} ex={ex} index={offset + j} ctx={ctx} />
+      <ExerciseRow key={offset + j} ex={ex} index={offset + j} ctx={ctx} slotLabel={slotLabels?.[j]} />
     ))}
   </ul>
 );
 
 /**
+ * Klassische Liste: genau die bisherige Poster-Darstellung.
+ * Hat der Block Zusatzinfos (Label, Runden, Partner-Modus ...), erscheint darueber eine Kopfzeile.
+ */
+export const ListBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => (
+  <>
+    <BlockHeader block={block} ctx={ctx} />
+    <BlockNote block={block} ctx={ctx} />
+    <ExerciseList block={block} offset={offset} ctx={ctx} />
+  </>
+);
+
+/**
+ * EMOM / Intervalle.
+ * Ohne Pausenzeit (EMOM) mit mehreren Uebungen: rotierende Minuten -> "M1", "M2" vor den Uebungen.
+ */
+export const IntervalBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => {
+  const rotating = !block.restTime && block.exercises.length > 1;
+  const slotLabels = rotating ? block.exercises.map((_, j) => `M${j + 1}`) : undefined;
+  return (
+    <>
+      <BlockHeader block={block} ctx={ctx} />
+      <BlockNote block={block} ctx={ctx} />
+      <ExerciseList block={block} offset={offset} ctx={ctx} slotLabels={slotLabels} />
+    </>
+  );
+};
+
+/** AMRAP: Zeit gross hervorgehoben, Uebungen im Rahmen. */
+export const AmrapBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => (
+  <div className="mt-1 border-l-2 border-hyrox-yellow pl-2 pr-1 py-0.5 bg-white/[0.03] rounded-r-sm min-w-0">
+    <BlockHeader block={block} ctx={ctx} />
+    <BlockNote block={block} ctx={ctx} />
+    <ExerciseList block={block} offset={offset} ctx={ctx} />
+  </div>
+);
+
+/** Rep-Schema (21-15-9): Stufen als Leiste, darunter die Uebungen. */
+export const LadderBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => {
+  const d = describeBlock(block);
+  return (
+    <>
+      <BlockHeader block={block} ctx={ctx} />
+      {d.ladder.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 mt-1 pl-1 ml-1">
+          {d.ladder.map((step, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <span className="text-hyrox-yellow/70 text-xs leading-none">›</span>}
+              <span className={`font-display font-bold text-black bg-hyrox-yellow rounded-sm px-1.5 leading-tight ${ctx.styles.accentSize}`}>{step}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+      <BlockNote block={block} ctx={ctx} />
+      <ExerciseList block={block} offset={offset} ctx={ctx} />
+    </>
+  );
+};
+
+/** Buy-in / Cash-out: abgesetzt mit gestricheltem Rahmen. */
+export const BuyInBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx }) => (
+  <div className="mt-1 border border-dashed border-white/25 rounded-sm px-2 py-0.5 min-w-0">
+    <BlockHeader block={block} ctx={ctx} />
+    <BlockNote block={block} ctx={ctx} />
+    <ExerciseList block={block} offset={offset} ctx={ctx} />
+  </div>
+);
+
+/**
  * Registry: Blocktyp -> Renderer.
- * Phase 1: alle Typen fallen auf ListBlock zurueck. In Phase 2 bekommen
- * interval/amrap/ladder/buyin eigene Komponenten, in Phase 5 partner/stations.
+ * partner und stations nutzen vorerst die Liste mit Kopfzeile (eigene Darstellung folgt in Phase 5).
  */
 export const BLOCK_RENDERERS: Record<BlockType, React.FC<BlockRendererProps>> = {
   list: ListBlock,
-  interval: ListBlock,
-  amrap: ListBlock,
-  ladder: ListBlock,
+  interval: IntervalBlock,
+  amrap: AmrapBlock,
+  ladder: LadderBlock,
   partner: ListBlock,
   stations: ListBlock,
-  buyin: ListBlock,
+  buyin: BuyInBlock,
 };
 
 /**
