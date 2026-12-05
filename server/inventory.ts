@@ -197,7 +197,8 @@ const SCARCE_RULES: { label: string; inExercise: RegExp; inInventory: RegExp }[]
 ];
 
 /** Begriffe, die zeigen, dass die KI die Knappheit organisatorisch geloest hat. */
-const ROTATION_HINT = /welle|versetzt|gestaffelt|rotation|rotier|rollier|wechsel|gruppe|station|verteil|heats?|staggered|start alle|zeitversetzt|ygig/i;
+// Bewusst NICHT 'wechsel'/'ygig': Partner-Wechsel allein loest die Knappheit nicht
+const ROTATION_HINT = /welle|versetzt|gestaffelt|rotation|rotier|rollier|gruppe|station|verteil|heats?|staggered|start alle|zeitversetzt/i;
 
 /**
  * Prueft Blocks, in denen alle gleichzeitig arbeiten (alles ausser "stations"),
