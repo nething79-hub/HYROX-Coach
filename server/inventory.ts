@@ -128,8 +128,12 @@ export const formatCapacity = (items: InventoryItem[], participants: number, par
     if (item.perWeight && item.weights.length > 1) {
       const total = item.count * item.weights.length;
       const scarce = total < groups;
+      const pairs = Math.floor(item.count / 2) * item.weights.length;
+      const pairNote = /^(kb|db|kettlebell|dumbbell)/i.test(item.name)
+        ? `; DOPPELT (2 gleiche pro Person, z.B. Double DB/KB): nur ${pairs} Personen gleichzeitig`
+        : "";
       lines.push(
-        `- ${item.name}${weights}: je ${item.count} pro Gewichtsstufe (insgesamt ${total}) -> mit gleicher Last max. ${item.count} ${unit}, gemischt max. ${total} gleichzeitig${scarce ? " (KNAPP: Rotation/Wechsel noetig)" : ""}`
+        `- ${item.name}${weights}: je ${item.count} pro Gewichtsstufe (insgesamt ${total}) -> mit gleicher Last max. ${item.count} ${unit}, gemischt max. ${total} gleichzeitig${pairNote}${scarce ? " (KNAPP: Rotation/Wechsel noetig)" : ""}`
       );
       continue;
     }
@@ -222,6 +226,18 @@ export const findCapacityIssues = (
         .filter(Boolean)
         .join(" ");
       if (ROTATION_HINT.test(context)) continue;
+      // Double DB/KB: pro Person 2 gleiche Gewichte -> Paare zaehlen
+      for (const [label, re] of [["Double DB", /\b(db|dumbbell)/i], ["Double KB", /\b(kb|kettlebell)/i]] as const) {
+        const doubles = block.exercises.filter((e) => /\b(double|dual|2x|zwei)\b/i.test(e.name) && re.test(e.name));
+        if (doubles.length === 0) continue;
+        const item = items.find((i) => i.perWeight && re.test(i.name) && i.count !== undefined);
+        if (!item || item.count === undefined) continue;
+        const pairs = Math.floor(item.count / 2) * Math.max(1, item.weights.length);
+        const people = partner ? groups : participants;
+        if (pairs < people) {
+          issues.push(`${label} ("${doubles[0].name}": nur ${pairs} Paare für ${people} ${unit}) im Block "${block.label || block.type}" von "${sec.title || "Workout"}"`);
+        }
+      }
       for (const rule of SCARCE_RULES) {
         if (!block.exercises.some((e) => rule.inExercise.test(e.name.replace(/\b(trx|upright|bent[- ]over|renegade|inverted|db|kb|ring|banded|seated)\s+rows?\b/gi, " ")))) continue;
         const item = items.find((i) => rule.inInventory.test(i.raw));
