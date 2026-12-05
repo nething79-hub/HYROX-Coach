@@ -5,6 +5,7 @@ import { WorkoutDisplay } from './components/WorkoutDisplay';
 import { AccessGate } from './components/AccessGate';
 import { TrainingPlanDisplay } from './components/TrainingPlanDisplay';
 import { COACH_IMAGES, DEFAULT_EQUIPMENT } from './utils/constants';
+import { STRUCTURE_OPTIONS, AUTO_STRUCTURE, isSelectableStructure } from './utils/structureCatalog';
 import { DumbbellIcon, RefreshIcon, MapPinIcon, TimerIcon, UserIcon, ClipboardIcon, ActivityIcon, Edit2Icon, CalendarIcon, FlameIcon, CheckCircleIcon, PlusIcon, InfoIcon, XIcon, TrashIcon } from './components/Icons';
 
 const PREFS_STORAGE_KEY = 'hca_prefs_v1';
@@ -303,6 +304,11 @@ function App() {
       if (found) urlUpdates.format = found;
     }
 
+    const structureParam = getParam('structure');
+    if (structureParam && (structureParam === AUTO_STRUCTURE || isSelectableStructure(structureParam))) {
+      urlUpdates.structure = structureParam;
+    }
+
     const now = getNowDateTime();
 
     setPrefs((prev) => ({
@@ -404,6 +410,7 @@ function App() {
       return {
         title: item.title || "",
         mainExercises: [...ex1, ...ex2].filter(Boolean).slice(0, 12),
+        ...(item.structureId ? { structureId: item.structureId } : {}),
       };
     });
 
@@ -997,8 +1004,8 @@ function App() {
                     </div>
                   </div>
 
-                  {/* Format, Fokus, Level, Dauer */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-1">
+                  {/* Format, Struktur, Fokus, Level, Dauer */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 pt-1">
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-gray-300 uppercase tracking-wider">Format</label>
                       <select
@@ -1008,6 +1015,33 @@ function App() {
                       >
                         {['HYROX', 'CrossFit', 'Murph', 'Deadly Dozen', 'Hunter McIntyre', 'Megan Jacoby', 'Mat Fraser', 'Tia-Clair Toomey', 'Rich Froning', 'Hybrid Pool Workout', 'Custom'].map(f => <option key={f} value={f}>{f}</option>)}
                       </select>
+                    </div>
+
+                    {/* Struktur aus der Format-Bibliothek (utils/structureCatalog.ts) */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-gray-300 uppercase tracking-wider">Struktur</label>
+                      {(() => {
+                        const fixedFormat = prefs.format === 'Murph' || prefs.format === 'Deadly Dozen' || prefs.format === 'Hybrid Pool Workout';
+                        const current = prefs.structure || AUTO_STRUCTURE;
+                        const selected = STRUCTURE_OPTIONS.find(o => o.id === current);
+                        return (
+                          <>
+                            <select
+                              value={fixedFormat ? AUTO_STRUCTURE : current}
+                              disabled={fixedFormat}
+                              onChange={(e) => setPrefs({...prefs, structure: e.target.value})}
+                              title={fixedFormat ? 'Dieses Format hat eine feste Struktur' : (selected?.summary || 'Die App wählt eine passende Struktur, die zuletzt nicht dran war')}
+                              className="w-full bg-black/70 border border-gray-700 rounded-lg p-2.5 text-white text-sm focus:border-hyrox-yellow focus:ring-1 focus:ring-hyrox-yellow outline-none transition-colors disabled:opacity-50"
+                            >
+                              <option value={AUTO_STRUCTURE}>{fixedFormat ? 'Vom Format vorgegeben' : 'Automatisch (abwechselnd)'}</option>
+                              {!fixedFormat && STRUCTURE_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                            </select>
+                            {!fixedFormat && selected && (
+                              <p className="text-[10px] text-gray-500 leading-snug">{selected.summary}</p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <div className="space-y-1.5">

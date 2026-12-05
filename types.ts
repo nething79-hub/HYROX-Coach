@@ -119,6 +119,8 @@ export interface WorkoutPlan {
   extremeWeatherSuitability?: string; 
   equipmentRationale?: string;
   trainingNotes?: string;
+  /** Gewaehlte Struktur aus der Format-Bibliothek (server/formats.ts), z.B. "emom-amrap" */
+  structureId?: string;
 }
 
 export interface UserPreferences {
@@ -138,6 +140,8 @@ export interface UserPreferences {
   ygig: boolean;
   winterStyle: boolean; 
   skipWeather?: boolean; 
+  /** Struktur aus utils/structureCatalog.ts oder "auto" (Standard) */
+  structure?: string;
 }
 
 export interface TrainingDay {
