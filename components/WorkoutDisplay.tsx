@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { WorkoutPlan, WorkoutSection, StationInfo, Coach, Exercise, UserPreferences, Focus } from '../types';
 import { getAlternativeExercise, askCoachAI } from '../services/geminiService';
-import { COACH_IMAGES } from '../utils/constants';
+import { COACH_IMAGES, BRAND_LOGO } from '../utils/constants';
 import { TimerIcon, ActivityIcon, FlameIcon, TrophyIcon, CloudSunIcon, UserIcon, ClipboardIcon, ShareIcon, WhatsAppIcon, RefreshCwIcon, MessageCircleIcon, XIcon, GripVerticalIcon, DumbbellIcon, RefreshIcon, ChevronUpIcon, ChevronDownIcon, CheckCircleIcon, Edit2Icon, PlusIcon, TrashIcon, SaveIcon, InfoIcon, PrinterIcon, MaximizeIcon } from './Icons';
 import { toPng, toBlob } from 'html-to-image';
 import { PosterSectionBlocks, PosterBlockContext, PosterSectionKey } from './poster/blockRenderers';
@@ -438,8 +438,8 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
   const bgImageSrc = useBase64Image(rawBgUrl);
   
   // Resolve Logos
-  const cultLogoSrc = useBase64Image("https://static.wixstatic.com/media/1476f9_682b87b4b99f45cea3ec4e0a11f92311~mv2.png");
-  const hyroxLogoSrc = useBase64Image("https://static.wixstatic.com/media/1476f9_4f0c53c5b72d40568660e46ca09e79f1~mv2.png");
+  // Ein gemeinsames Logo "HYROX by Cult Fitness" (ersetzt die beiden einzelnen Logos)
+  const brandLogoSrc = useBase64Image(BRAND_LOGO);
   const qrCodeSrc = useBase64Image("https://static.wixstatic.com/media/1476f9_e4676eaa1f0b40c099afae4efa06817d~mv2.png");
 
   const getImgProps = (src: string) => src.startsWith('data:') ? {} : { crossOrigin: "anonymous" as const };
@@ -768,21 +768,13 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
         
         {/* Header Section (Logos + Info) */}
         <div className={`${styles.topHeaderMargin} flex flex-col items-center justify-center w-full relative flex-shrink-0`}>
-            <div className="flex flex-row items-center justify-center gap-8 mb-2 w-full">
-              {/* Logo 1: Cult Fitness - INCREASED SIZE TO 35px */}
+            <div className="flex flex-row items-center justify-center mb-2 w-full">
+              {/* Logo: HYROX by Cult Fitness - flex-shrink-0 verhindert Stauchen in Safari */}
               <img 
-                src={cultLogoSrc} 
-                alt="Cult Fitness" 
-                className="h-[35px] w-auto object-contain flex-shrink-0"
-                {...getImgProps(cultLogoSrc)}
-              />
-              
-              {/* Logo 2: HYROX / Branding - ADDED flex-shrink-0 to prevent Safari squash */}
-              <img 
-                src={hyroxLogoSrc} 
-                alt="HYROX" 
-                className="h-[40px] w-auto object-contain flex-shrink-0"
-                {...getImgProps(hyroxLogoSrc)}
+                src={brandLogoSrc} 
+                alt="HYROX by Cult Fitness" 
+                className="h-[60px] max-w-[85%] w-auto object-contain flex-shrink-0"
+                {...getImgProps(brandLogoSrc)}
               />
             </div>
 

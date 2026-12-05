@@ -1,6 +1,10 @@
 import { Coach } from "../types";
 import coachThomas from "../src/assets/images/coach_thomas.png";
 import coachAnna from "../src/assets/images/coach-anna.jpg";
+import brandLogo from "../src/assets/images/hyrox-cult-fitness-logo.png";
+
+/** Poster-Logo "HYROX by Cult Fitness" (weiss, transparenter Hintergrund) */
+export const BRAND_LOGO: string = brandLogo;
 
 export const COACH_IMAGES: Record<Coach, string> = {
   Thomas: coachThomas,
