@@ -446,7 +446,8 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
 
   const isIndoor = prefs.locationType === 'Indoor';
   const showWeather = !isIndoor && plan.weather && plan.weather.location && plan.weather.temperature;
-  const cityOnly = plan.weather.location.replace(/^\d+\s*/, '').trim();
+  // Nur der Stadtname (auch fuer alte Workouts mit Zusaetzen wie "Ludwigsburg, überdacht")
+  const cityOnly = (plan.weather.location || '').replace(/^\d+\s*/, '').split(/[,(;/|•·]|\s[–-]\s/)[0].trim();
 
   // -- AUTO-FIT BY MEASUREMENT (WITH INITIAL ESTIMATION) --
   const [density, setDensity] = useState<PosterDensity>(() => estimateInitialDensity(plan, isEditing));
@@ -784,12 +785,13 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
             </div>
 
             {/* Info Line: Logic for Indoor vs Outdoor */}
-            <div className="flex items-center justify-center gap-2 text-sm font-medium text-gray-200 tracking-wide bg-black/30 px-3 py-1 rounded-full backdrop-blur-sm border border-white/5 whitespace-nowrap">
+            {/* max-w-full + truncate: lange Orts-/Wetterangaben duerfen das Poster nicht seitlich sprengen (wird sonst links/rechts abgeschnitten) */}
+            <div className="flex items-center justify-center gap-2 text-sm font-medium text-gray-200 tracking-wide bg-black/30 px-3 py-1 rounded-full backdrop-blur-sm border border-white/5 whitespace-nowrap max-w-full min-w-0 overflow-hidden">
               {isIndoor && !isEditing ? (
                  <span className="uppercase tracking-widest font-bold text-hyrox-yellow">{prefs.level}</span>
               ) : (
                 <>
-                  <span>{dateString}{timeString}</span>
+                  <span className="flex-shrink-0">{dateString}{timeString}</span>
                   {/* EDITABLE LOCATION/WEATHER SECTION */}
                   {isEditing ? (
                       <div className="flex items-center gap-1 mx-2">
@@ -809,10 +811,10 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
                   ) : (showWeather || !isIndoor) && (
                     <>
                       <span className="text-hyrox-yellow">•</span>
-                      <span>{cityOnly}</span>
+                      <span className="truncate min-w-0 max-w-[11rem]">{cityOnly}</span>
                       <span className="text-hyrox-yellow">•</span>
-                      <CloudSunIcon className="w-4 h-4 text-hyrox-yellow" />
-                      <span>{plan.weather.temperature}</span>
+                      <CloudSunIcon className="w-4 h-4 text-hyrox-yellow flex-shrink-0" />
+                      <span className="truncate min-w-0 max-w-[6rem]">{plan.weather.temperature}</span>
                     </>
                   )}
                 </>

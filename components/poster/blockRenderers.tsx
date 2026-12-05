@@ -161,7 +161,7 @@ const BlockHeader: React.FC<{ block: WorkoutBlock; ctx: PosterBlockContext; show
   const d = describeBlock(block);
   if (!d.title && d.chips.length === 0 && !(showHighlight && d.highlight)) return null;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1 min-w-0">
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1 min-w-0 max-w-full">
       {d.title && (
         <span className={`font-display font-bold uppercase tracking-wider text-white leading-none ${ctx.styles.accentSize}`}>{d.title}</span>
       )}

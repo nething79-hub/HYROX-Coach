@@ -38,7 +38,7 @@ const exerciseSchema: Schema = {
     name: { type: Type.STRING, description: "Name der Übung. WICHTIG: Nutze Abkürzungen (KB, DB, BB). KEINE Nummerierung." },
     reps: { type: Type.STRING, description: "NUR Anzahl/Distanz/Zeit (Rx). Format: '20x', '400m', '60s'. KEINE anderen Felder, KEINE Notes, KEIN JSON." },
     repsScaled: { type: Type.STRING, description: "NUR Anzahl/Distanz/Zeit (Scaled). Format: '15x', '300m', '45s'. KEINE anderen Felder, KEINE Notes, KEIN JSON." },
-    weight: { type: Type.STRING, description: "NUR das Gewicht als String (Rx) (z.B. '16 | 24 kg'). KEINE Sätze, KEINE Notes, KEIN JSON hier." },
+    weight: { type: Type.STRING, description: "Lastempfehlung (Rx) im Format 'Frauen | Männer kg', z.B. '16 | 24 kg'; Langhantel = Gesamtgewicht. KEINE Scheiben-/Inventarangaben wie 'Plates 25', KEINE Sätze, KEIN JSON." },
     weightScaled: { type: Type.STRING, description: "NUR das Gewicht, z. B. '12 | 16 kg'. KEINE anderen Felder, KEINE Notes, KEIN JSON." },
     notes: { type: Type.STRING, description: "Interne Hinweise. Werden auf dem Athleten-Poster AUSGEBLENDET." },
     coachNotes: { type: Type.STRING, description: "Spezifische Anweisungen für den Coach." },
@@ -277,6 +277,48 @@ function cleanFieldEdge(val: string): string {
 }
 
 /**
+ * Gewichtsfeld = Lastempfehlung, keine Geraeteangabe.
+ * - "KB 16 | 24 kg" -> "16 | 24 kg" (Geraete-Praefix weg)
+ * - "Plates 25", "2x 10kg Scheiben", "4 Plates" -> "" (Inventarangabe statt Empfehlung)
+ * - reine Zahlen ohne Einheit bekommen "kg" ("16 | 24" -> "16 | 24 kg")
+ */
+export function cleanWeight(val: string): string {
+  if (!val) return "";
+  if (/plate|scheibe|stück|stk\b/i.test(val)) return "";
+  let w = val
+    .replace(/^\s*(kb|db|lh|bb|kettlebells?|dumbbells?|langhantel|barbell|sandbags?|wall\s?balls?|ball|med\s?ball|tyre|reifen)\b[\s:]*/i, "")
+    .trim();
+  if (/^[\d.,\s|/+–-]+$/.test(w) && /\d/.test(w)) w = `${w.replace(/\s+$/, "")} kg`;
+  return w;
+}
+
+/** Standort-Hinweise (ueberdacht, fester Untergrund ...) gehoeren nicht aufs Athleten-Poster. */
+const VENUE_INFO_RE = /überdach|ueberdach|unter dem dach|unterm dach|fester? untergrund|kein(en)? rasen|outdoor-fläche|outdoor-flaeche/i;
+
+export function stripVenueInfo(text: string): string {
+  if (!text || !VENUE_INFO_RE.test(text)) return text;
+  return text
+    // Klammern mit Standort-Info entfernen: "(überdacht)"
+    .replace(/\s*\([^)]*\)/g, (m) => (VENUE_INFO_RE.test(m) ? "" : m))
+    // ganze Saetze/Teilsaetze mit Standort-Info entfernen
+    .split(/(?<=[.!?;])\s+|\s+[–-]\s+/)
+    .filter((part) => !VENUE_INFO_RE.test(part))
+    .join(" ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/** Nur der Stadtname fuer die Poster-Zeile: "Ludwigsburg, überdacht" -> "Ludwigsburg". */
+export function cleanLocation(val: unknown): string {
+  if (typeof val !== "string") return "";
+  const city = val
+    .replace(/^\d{4,5}\s*/, "")
+    .split(/[,(;/|•·]|\s[–-]\s/)[0]
+    .trim();
+  return truncateAtWord(city, 24);
+}
+
+/**
  * Repariert KI-Feld-Lecks in Übungsobjekten (z. B. wenn weitere JSON-Felder in weightScaled landen).
  * Selbsttest-Beispiel:
  *   Eingabe: '75 | 100 kg`, `coachNotes`: `Auf festem Boden.`, `techniqueCue`: `Arme lang.`'
@@ -336,7 +378,7 @@ export function repairExercise(rawEx: any): Exercise {
 
   for (const wField of ["weight", "weightScaled"] as const) {
     if (typeof ex[wField] === "string") {
-      const cleaned = cleanFieldEdge(ex[wField]).slice(0, 30).trim();
+      const cleaned = cleanWeight(cleanFieldEdge(ex[wField]).slice(0, 30).trim());
       const hasDigit = /\d/.test(cleaned);
       const hasKgOrBw = /kg|\bbw\b|bodyweight/i.test(cleaned);
       ex[wField] = cleaned && (hasDigit || hasKgOrBw) ? cleaned : "";
@@ -364,7 +406,15 @@ export function repairWorkoutPlan(plan: WorkoutPlan): WorkoutPlan {
   if (!plan || typeof plan !== "object") return plan;
 
   if (typeof plan.title === "string") {
-    plan.title = truncateAtWord(plan.title, 35);
+    plan.title = truncateAtWord(stripVenueInfo(plan.title), 35);
+  }
+  if (plan.weather && typeof plan.weather === "object") {
+    plan.weather.location = cleanLocation(plan.weather.location);
+    if (typeof plan.weather.temperature === "string") {
+      // "-1°C, gefühlt -5°C" -> "-1 °C"
+      const t = plan.weather.temperature.match(/[-−]?\d+(?:[.,]\d+)?/);
+      if (t) plan.weather.temperature = `${t[0].replace("−", "-")} °C`;
+    }
   }
 
   const sectionKeys = ["briefing", "warmup", "workout1", "workout2", "cooldown"] as const;
@@ -375,7 +425,13 @@ export function repairWorkoutPlan(plan: WorkoutPlan): WorkoutPlan {
         sec.title = truncateAtWord(sec.title, 40);
       }
       if ((key === "workout1" || key === "workout2") && typeof sec.athleteStrategy === "string" && sec.athleteStrategy.trim()) {
-        sec.athleteStrategy = truncateAtWord(sec.athleteStrategy, 220);
+        sec.athleteStrategy = truncateAtWord(stripVenueInfo(sec.athleteStrategy), 220);
+      }
+      if (Array.isArray(sec.blocks)) {
+        for (const b of sec.blocks as any[]) {
+          if (b && typeof b.note === "string") b.note = truncateAtWord(stripVenueInfo(b.note), 90);
+          if (b && typeof b.label === "string") b.label = truncateAtWord(stripVenueInfo(b.label), 24);
+        }
       }
       if (Array.isArray(sec.exercises)) {
         sec.exercises = sec.exercises.map((e) => repairExercise(e));
@@ -801,7 +857,9 @@ ${invSummary.formattedText}
        - Feld 'weight' & 'weightScaled': NUR das Gewicht (z.B. '16 | 24 kg'). Schreibe HIER KEINE Sätze wie 'notes: ...' rein. Das zerstört das Layout.
        - Feld 'techniqueCue': Kurzer Technik-Tipp.
        - Feld 'notes': Hier kommen Details zur Ausführung rein (z.B. 'Split as needed', 'Pacer switch'). Diese werden auf dem Poster NICHT angezeigt.
-       - Feld 'weather.location': Nenne NUR die Stadt, entferne die Postleitzahl.
+       - Feld 'weather.location': Nenne NUR die Stadt (z.B. 'Ludwigsburg'), ohne Postleitzahl, ohne Zusätze.
+       - STANDORT-INFOS (überdacht, fester Untergrund, kein Rasen usw.) sind nur für dich als Kontext. Schreibe sie NIEMALS in Poster-Felder ('title', Sektionstitel, 'athleteStrategy', Block-'label'/'note', Übungsnamen, 'weather.location'). Falls nötig, nur in 'coachStrategy' oder 'weather.adjustmentsApplied'.
+       - GEWICHTE ('weight'/'weightScaled') sind EMPFEHLUNGEN der Last im Format 'Frauen | Männer kg', z.B. '16 | 24 kg', bei Langhanteln das GESAMTGEWICHT ('30 | 40 kg'), bei Sleds die Zusatzlast ('+50 | +80 kg'). NIEMALS Inventar- oder Scheibenangaben wie 'Plates 25', '2x 10kg Scheiben' oder Gerätenamen ins Gewichtsfeld.
 
     4. STRUKTUR & VARIANZ:
        - Briefing (5\`)
