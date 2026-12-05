@@ -31,6 +31,8 @@ export interface PosterBlockContext {
   sectionKey: PosterSectionKey;
   /** Praefix fuer Tooltip-IDs, z.B. "w1" */
   tooltipPrefix: string;
+  /** Titel des Abschnitts – Block-Titel, die darin schon vorkommen, werden nicht doppelt gezeigt */
+  sectionTitle?: string;
   styles: PosterBlockStyles;
   isRx: boolean;
   isEditing: boolean;
@@ -159,6 +161,11 @@ export const ExerciseRow: React.FC<{ ex: Exercise; index: number; ctx: PosterBlo
 /** Kopfzeile eines Blocks: Titel, hervorgehobener Wert und kleine Infos. */
 const BlockHeader: React.FC<{ block: WorkoutBlock; ctx: PosterBlockContext; showHighlight?: boolean }> = ({ block, ctx, showHighlight = true }) => {
   const d = describeBlock(block);
+  // "RACE SIM" unter "HYROX RACE SIM (FOR TIME)" ist doppelt -> Block-Titel weglassen (ausser bei hervorgehobenem Wert wie "AMRAP 12`")
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+  if (d.title && !d.highlight && ctx.sectionTitle && norm(ctx.sectionTitle).includes(norm(d.title))) {
+    d.title = undefined;
+  }
   if (!d.title && d.chips.length === 0 && !(showHighlight && d.highlight)) return null;
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1 min-w-0 max-w-full">

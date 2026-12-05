@@ -178,3 +178,58 @@ export const findPhantomEquipment = (exerciseNames: string[], equipment: string)
   }
   return [...found];
 };
+
+// ---------------------------------------------------------------------------
+// Kapazitaets-Pruefung nach der Generierung
+// ---------------------------------------------------------------------------
+
+/** Knappe Geraete: Erkennung im Uebungsnamen -> Inventar-Eintrag. */
+const SCARCE_RULES: { label: string; inExercise: RegExp; inInventory: RegExp }[] = [
+  { label: "Sled Push", inExercise: /sled push|schlitten schieben/i, inInventory: /sled push/i },
+  { label: "Sled Pull", inExercise: /sled pull|schlitten ziehen/i, inInventory: /sled pull/i },
+  { label: "SkiErg", inExercise: /ski\s?-?erg|\bski\b/i, inInventory: /ski/i },
+  { label: "Rower", inExercise: /\brow(er|ing| erg)?\b/i, inInventory: /rower|row\s?erg/i },
+  { label: "Bike", inExercise: /\b(bike|cycling)\b/i, inInventory: /bike|cycling/i },
+  { label: "Skillmill", inExercise: /skillmill|skill mill/i, inInventory: /skillmill/i },
+  { label: "Tyre", inExercise: /\btyre|\btire\b|reifen/i, inInventory: /tyre|reifen/i },
+  { label: "Sandbag", inExercise: /sandbag/i, inInventory: /sandbag/i },
+  { label: "Dippstation", inExercise: /\bdips?\b/i, inInventory: /dipp/i },
+];
+
+/** Begriffe, die zeigen, dass die KI die Knappheit organisatorisch geloest hat. */
+const ROTATION_HINT = /welle|versetzt|gestaffelt|rotation|rotier|rollier|wechsel|gruppe|station|verteil|heats?|staggered|start alle|zeitversetzt|ygig/i;
+
+/**
+ * Prueft Blocks, in denen alle gleichzeitig arbeiten (alles ausser "stations"),
+ * auf Geraete, von denen es weniger gibt als Personen/Teams.
+ * Liefert z.B. ["Sled Push (2 Stück für 7 Teams) in 'AMRAP'"].
+ */
+export const findCapacityIssues = (
+  sections: { title?: string; coachStrategy?: string; athleteStrategy?: string; blocks?: { type: string; label?: string; note?: string; exercises: { name: string; notes?: string; coachNotes?: string }[] }[] }[],
+  items: InventoryItem[],
+  participants: number,
+  partner: boolean
+): string[] => {
+  const groups = partner ? Math.ceil(participants / 2) : participants;
+  const unit = partner ? "Teams" : "Personen";
+  const issues: string[] = [];
+  for (const sec of sections) {
+    if (!sec?.blocks) continue;
+    for (const block of sec.blocks) {
+      if (block.type === "stations") continue;
+      const context = [sec.coachStrategy, sec.athleteStrategy, block.note, block.label, ...block.exercises.flatMap((e) => [e.notes, e.coachNotes])]
+        .filter(Boolean)
+        .join(" ");
+      if (ROTATION_HINT.test(context)) continue;
+      for (const rule of SCARCE_RULES) {
+        if (!block.exercises.some((e) => rule.inExercise.test(e.name.replace(/\b(trx|upright|bent[- ]over|renegade|inverted|db|kb|ring|banded|seated)\s+rows?\b/gi, " ")))) continue;
+        const item = items.find((i) => rule.inInventory.test(i.raw));
+        if (!item || item.count === undefined) continue;
+        if (item.count < groups) {
+          issues.push(`${rule.label} (${item.count} Stück für ${groups} ${unit}) im Block "${block.label || block.type}" von "${sec.title || "Workout"}"`);
+        }
+      }
+    }
+  }
+  return issues;
+};

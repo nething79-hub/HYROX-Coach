@@ -444,7 +444,8 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
 
   const getImgProps = (src: string) => src.startsWith('data:') ? {} : { crossOrigin: "anonymous" as const };
 
-  const isIndoor = prefs.locationType === 'Indoor';
+  // Indoor ergibt sich aus dem Workout selbst (wichtig fuer Workouts aus der History), sonst aus dem Formular
+  const isIndoor = plan.weather?.location === 'Indoor Box' || prefs.locationType === 'Indoor';
   const showWeather = !isIndoor && plan.weather && plan.weather.location && plan.weather.temperature;
   // Nur der Stadtname (auch fuer alte Workouts mit Zusaetzen wie "Ludwigsburg, überdacht")
   const cityOnly = (plan.weather.location || '').replace(/^\d+\s*/, '').split(/[,(;/|•·]|\s[–-]\s/)[0].trim();
@@ -711,6 +712,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
   const blockCtx = (sectionKey: PosterSectionKey, tooltipPrefix: string): PosterBlockContext => ({
     sectionKey,
     tooltipPrefix,
+    sectionTitle: (plan[sectionKey] as WorkoutSection | null)?.title,
     styles: { listSpacing: styles.listSpacing, weightFontSize: styles.weightFontSize, listGridStyle, repsStyle, nameStyle, accentSize: styles.subHeaderSize },
     isRx,
     isEditing: Boolean(isEditing),
