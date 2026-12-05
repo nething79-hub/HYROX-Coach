@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --font-display: 'Teko', sans-serif;
+  --color-hyrox-yellow: #FACC15;
+  --color-hyrox-black: #111111;
+  --color-hyrox-gray: #222222;
+  --color-hyrox-light: #E5E5E5;
+}
+
+body {
+  background-color: #0f0f0f;
+  color: #e5e5e5;
+}
+
+/* Custom scrollbar for a gritty feel */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #facc15;
+}
+
+/* Print Styles for Coach Cockpit */
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+  header,
+  nav,
+  button,
+  .hide-on-export,
+  .no-print {
+    display: none !important;
+  }
+  .print-area {
+    display: block !important;
+    background: transparent !important;
+    color: #000000 !important;
+  }
+}
+

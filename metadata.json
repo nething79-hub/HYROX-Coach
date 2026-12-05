@@ -1,0 +1,7 @@
+{
+  "name": "HYROX Coach Assist",
+  "description": "Ein intelligenter Workout-Planer speziell für HYROX-Athleten. Generiert WODs basierend auf Fitnesslevel und Zeit, inklusive Warmup, Hauptteil und Cooldown, abgerundet mit einem motivierenden Zitat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
