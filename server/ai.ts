@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus } from "../types";
+import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus, Duration } from "../types";
 import { RecentWorkoutSummary } from "./validate";
 import { normalizeSectionBlocks, flattenBlocks, getSectionBlocks } from "../utils/blocks";
 import { pickStructure, WorkoutStructure } from "./formats";
@@ -378,6 +378,13 @@ export function repairExercise(rawEx: any): Exercise {
     }
   }
 
+  // "Max Zeit", "Max Time", "Max Reps" -> "Max" (passt in die schmale Reps-Spalte des Posters)
+  for (const rField of ["reps", "repsScaled"] as const) {
+    if (typeof ex[rField] === "string") {
+      ex[rField] = ex[rField].replace(/^\s*max(imal)?\.?\s+(zeit|time|reps|wdh\.?|wiederholungen|hold)\s*$/i, "Max");
+    }
+  }
+
   for (const wField of ["weight", "weightScaled"] as const) {
     if (typeof ex[wField] === "string") {
       const cleaned = cleanWeight(cleanFieldEdge(ex[wField]).slice(0, 30).trim());
@@ -558,6 +565,25 @@ export function checkGeneratedPlan(
   if (hasErgInInventory && !usesErg && (prefs.focus === Focus.CARDIO || prefs.focus === Focus.VO2MAX || structure?.id === "erg-intervals")) {
     problems.push("Fokus/Struktur verlangt Ausdauer: Baue mindestens ein Ergometer (Rower, SkiErg, Bike oder Skillmill) in den Hauptteil ein.");
   }
+  // HYROX lebt von SkiErg/Row/Sled: mindestens eins davon im Hauptteil (sofern vorhanden)
+  const hyroxCore = /ski|\brow(er|ing)?\b|sled|schlitten/i;
+  const inventoryHasCore = /ski|rower|row\s?erg|sled/i.test(prefs.equipment);
+  const mainNamesNoRows = mainNames.map((n) => n.replace(/\b(trx|upright|bent[- ]over|inverted|db|kb)\s+rows?\b/gi, " "));
+  if (prefs.format === "HYROX" && inventoryHasCore && !mainNamesNoRows.some((n) => hyroxCore.test(n))) {
+    problems.push("HYROX-Format: Baue mindestens eine Kern-Station mit SkiErg, Row oder Sled (Push/Pull) in den Hauptteil ein (Sled nur, wenn Untergrund/Wetter es erlauben).");
+  }
+
+  // Hauptteil zu kurz fuer die gewaehlte Dauer
+  const minutes = (d?: string) => {
+    const m = (d || "").match(/(\d+)/);
+    return m ? parseInt(m[1], 10) : 0;
+  };
+  const mainMinutes = minutes(plan.workout1?.duration) + minutes(plan.workout2?.duration);
+  const minMain = prefs.duration === Duration.SHORT ? 15 : prefs.duration === Duration.LONG ? 50 : 30;
+  if (mainMinutes > 0 && mainMinutes < minMain) {
+    problems.push(`Hauptteil (workout1 + workout2) dauert nur ${mainMinutes} Min. Bei Dauer '${prefs.duration}' mindestens ${minMain} Min einplanen (Runden, Zeiten oder einen zweiten Block ergänzen).`);
+  }
+
   const genericErg = mainNames.filter((n) => /^(cardio\s*)?ergo(meter)?\b|cardio ergometer|ergometer sprint/i.test(n.trim()));
   if (genericErg.length > 0) {
     problems.push(`Ergometer konkret benennen statt "${genericErg[0]}" (z.B. "Row", "SkiErg", "Bike" oder bei Wechsel "Row / Ski / Bike").`);
@@ -881,7 +907,7 @@ ${invSummary.formattedText}
        - Feld 'athleteStrategy' in workout1 / workout2: MAXIMAL 220 Zeichen!
        - Feld 'name': NUR der Name der Übung (kurz, Abkürzungen wie KB, DB nutzen). Ergometer IMMER konkret benennen ('Row', 'SkiErg', 'Bike', 'Skillmill'); bei Gerätewechsel z.B. 'Row / Ski / Bike'. Nie nur 'Ergometer'.
        - Körpergewichtsübungen und Ergometer/Laufen: 'weight' leer lassen (NICHT '0 kg', NICHT 'BW').
-       - Feld 'reps' & 'repsScaled': '20x', '400m', '45s'.
+       - Feld 'reps' & 'repsScaled': '20x', '400m', '45s', 'Max' – höchstens 7 Zeichen (Poster-Spalte ist schmal), keine Wörter wie 'Max Zeit'.
        - Feld 'weight' & 'weightScaled': NUR das Gewicht (z.B. '16 | 24 kg'). Schreibe HIER KEINE Sätze wie 'notes: ...' rein. Das zerstört das Layout.
        - Feld 'techniqueCue': Kurzer Technik-Tipp.
        - Feld 'notes': Hier kommen Details zur Ausführung rein (z.B. 'Split as needed', 'Pacer switch'). Diese werden auf dem Poster NICHT angezeigt.

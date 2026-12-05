@@ -58,11 +58,42 @@ const optString = (val: unknown, maxLen = 60): string | undefined => {
  * Unbekannte Typen werden zu `list`, leere Felder entfallen.
  * `repairExercise` kann von aussen mitgegeben werden (Server nutzt seine eigene Reparatur).
  */
+const BLOCK_FIELDS = ['label', 'rounds', 'workTime', 'restTime', 'timeCap', 'repScheme', 'partnerMode', 'note'] as const;
+const EMBEDDED_BLOCK_FIELD_RE = new RegExp(`[\`"']?\\b(${BLOCK_FIELDS.join('|')})\\b[\`"']?\\s*:`, 'gi');
+
+/**
+ * Repariert Feld-Lecks der KI in Block-Feldern, z.B.
+ * workTime: "8`\n  restTime: 1`"  -> workTime "8`", restTime "1`"
+ * workTime: "6`\n  note: All"     -> workTime "6`", note "All"
+ */
+const repairBlockFieldLeaks = (raw: any): any => {
+  const out: any = { ...raw };
+  for (const field of BLOCK_FIELDS) {
+    const val = raw[field];
+    if (typeof val !== 'string') continue;
+    EMBEDDED_BLOCK_FIELD_RE.lastIndex = 0;
+    const matches = [...val.matchAll(EMBEDDED_BLOCK_FIELD_RE)];
+    if (matches.length === 0) {
+      out[field] = val.replace(/\s*\n\s*/g, ' ').trim();
+      continue;
+    }
+    out[field] = val.slice(0, matches[0].index).replace(/[\s,;]+$/, '').trim();
+    matches.forEach((m, i) => {
+      const key = BLOCK_FIELDS.find((f) => f.toLowerCase() === m[1].toLowerCase());
+      const end = i + 1 < matches.length ? matches[i + 1].index : val.length;
+      const extracted = val.slice((m.index ?? 0) + m[0].length, end).replace(/^[\s"']+|[\s"',;]+$/g, '');
+      if (key && extracted && !(typeof out[key] === 'string' && out[key].trim())) out[key] = extracted;
+    });
+  }
+  return out;
+};
+
 export const normalizeBlock = (
-  raw: any,
+  rawInput: any,
   repairExercise: (ex: any) => Exercise = (ex) => ex as Exercise
 ): WorkoutBlock | null => {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!rawInput || typeof rawInput !== 'object') return null;
+  const raw = repairBlockFieldLeaks(rawInput);
   const exercises: Exercise[] = Array.isArray(raw.exercises)
     ? raw.exercises.filter((e: any) => e && typeof e === 'object').map(repairExercise)
     : [];
@@ -261,7 +292,8 @@ export const describeBlock = (block: WorkoutBlock): BlockDescription => {
       // list, partner, stations: Kopfzeile nur wenn Infos vorhanden
       if (block.partnerMode) chips.push(PARTNER_LABELS[block.partnerMode]);
       if (rounds) chips.push(rounds);
-      if (block.workTime) chips.push(block.workTime);
+      if (block.workTime && block.restTime) chips.push(`${block.workTime} on`, `${block.restTime} off`);
+      else if (block.workTime) chips.push(block.workTime);
       if (block.timeCap) chips.push(`Cap ${block.timeCap}`);
       return { title: block.label, chips, ladder: [] };
     }
