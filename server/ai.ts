@@ -1,7 +1,10 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus } from "../types";
 import { RecentWorkoutSummary } from "./validate";
-import { normalizeSectionBlocks } from "../utils/blocks";
+import { normalizeSectionBlocks, flattenBlocks, getSectionBlocks } from "../utils/blocks";
+import { pickStructure, WorkoutStructure } from "./formats";
+import { parseInventory, formatCapacity, countErgs, findPhantomEquipment } from "./inventory";
+import { mergeRecent, recordWorkout } from "./history";
 
 /**
  * WICHTIG: Der Key wird ausschliesslich hier, serverseitig, gelesen.
@@ -77,6 +80,41 @@ const sectionSchema: Schema = {
   required: ["title", "duration", "exercises"],
 };
 
+const blockSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    type: {
+      type: Type.STRING,
+      enum: ["list", "interval", "amrap", "ladder", "partner", "stations", "buyin"],
+      description: "Blocktyp: list (For Time/Runden/Chipper), interval (EMOM ohne restTime, Intervalle/Tabata mit restTime), amrap, ladder (Rep-Schema), partner (YGIG/Split/Synchro), stations (Rotation), buyin (Buy-in/Cash-out).",
+    },
+    label: { type: Type.STRING, description: "Kurze Block-Ueberschrift (max. 24 Zeichen), z.B. 'Strength', 'Cash-out', 'Tabata'. Optional." },
+    rounds: { type: Type.STRING, description: "Nur die Zahl der Runden, z.B. '3' oder '12'." },
+    workTime: { type: Type.STRING, description: "Arbeitszeit pro Intervall/Station, z.B. '1`', '40s`', '4`'." },
+    restTime: { type: Type.STRING, description: "Pausenzeit pro Intervall, z.B. '20s`', '1`'. Bei EMOM weglassen." },
+    timeCap: { type: Type.STRING, description: "AMRAP-Zeit bzw. Time Cap, z.B. '12`'." },
+    repScheme: { type: Type.STRING, description: "Nur bei ladder: z.B. '21-15-9'." },
+    partnerMode: { type: Type.STRING, enum: ["ygig", "split", "synchro"], description: "Nur bei partner." },
+    note: { type: Type.STRING, description: "Optionaler Hinweis fuer das Poster (max. 90 Zeichen), z.B. die Partner-Regel." },
+    exercises: { type: Type.ARRAY, items: exerciseSchema },
+  },
+  required: ["type", "exercises"],
+};
+
+/** Hauptteile (workout1/workout2) werden als Blocks geliefert; `exercises` baut der Server daraus. */
+const mainSectionSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    ...(sectionSchema.properties as Record<string, Schema>),
+    blocks: {
+      type: Type.ARRAY,
+      items: blockSchema,
+      description: "Bausteine des Abschnitts in Reihenfolge. PFLICHT fuer workout1/workout2. Jede Uebung steht genau in einem Block.",
+    },
+  },
+  required: ["title", "duration", "blocks"],
+};
+
 const weatherSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -103,8 +141,8 @@ const planSchema: Schema = {
     },
     briefing: sectionSchema,
     warmup: sectionSchema,
-    workout1: sectionSchema,
-    workout2: { ...sectionSchema, nullable: true },
+    workout1: mainSectionSchema,
+    workout2: { ...mainSectionSchema, nullable: true },
     cooldown: sectionSchema,
     quote: { type: Type.STRING },
     equipmentRationale: { 
@@ -411,6 +449,39 @@ export const getRealWeatherForecast = async (zip: string, date: string, time: st
   }
 };
 
+/**
+ * Prueft einen generierten Plan und liefert konkrete Fehler fuer die Korrekturrunde.
+ * Leeres Array = alles in Ordnung.
+ */
+export function checkGeneratedPlan(
+  plan: any,
+  prefs: UserPreferences,
+  structure?: WorkoutStructure
+): string[] {
+  const problems: string[] = [];
+  if (!isValidWorkoutPlan(plan)) {
+    problems.push("'title' muss ein Text sein und workout1 muss mindestens einen Block mit mindestens einer Übung enthalten.");
+    return problems;
+  }
+  if (structure && !(Array.isArray(plan.workout1.blocks) && plan.workout1.blocks.length > 0)) {
+    problems.push(`workout1 muss im Feld 'blocks' nach dem Bauplan "${structure.name}" aufgebaut sein.`);
+  }
+  if (structure?.id === "station-rotation" && Array.isArray(plan.workout1.stations) && plan.workout1.stations.length > 0) {
+    const sum = plan.workout1.stations.reduce((a: number, st: any) => a + (Number(st?.athletes) || 0), 0);
+    if (sum !== prefs.participants) {
+      problems.push(`Die Summe von 'athletes' in workout1.stations ist ${sum}, muss aber genau ${prefs.participants} sein.`);
+    }
+  }
+  const names = [plan.warmup, plan.workout1, plan.workout2, plan.cooldown]
+    .flatMap((sec: any) => (sec ? flattenBlocks(getSectionBlocks(sec)) : []))
+    .map((e: Exercise) => e?.name || "");
+  const phantom = findPhantomEquipment(names, prefs.equipment);
+  if (phantom.length > 0) {
+    problems.push(`Folgende Geräte stehen NICHT im Inventar und müssen ersetzt werden: ${phantom.join(", ")}.`);
+  }
+  return problems;
+}
+
 export const generateWorkoutPlan = async (
   prefs: UserPreferences,
   recentWorkouts: RecentWorkoutSummary[] = []
@@ -438,6 +509,17 @@ export const generateWorkoutPlan = async (
 
   // --- 1. DYNAMISCHES INVENTAR & KATEGORIEN ---
   const invSummary = summarizeInventory(prefs.equipment);
+  const inventoryItems = parseInventory(prefs.equipment);
+  const partner = Boolean(prefs.ygig);
+  const teams = Math.ceil(prefs.participants / 2);
+  const capacityText = formatCapacity(inventoryItems, prefs.participants, partner);
+
+  // --- 1b. VARIANZ: Browser- + Server-History, Struktur aus der Format-Bibliothek ---
+  const recent = mergeRecent(recentWorkouts);
+  const structure: WorkoutStructure | undefined = pickStructure(
+    prefs,
+    recent.map((r) => r.structureId).filter((id): id is string => Boolean(id))
+  );
   let stationCount = 3;
   if (prefs.participants <= 6) {
     stationCount = prefs.duration.includes("Kurz") ? 2 : 3;
@@ -492,8 +574,7 @@ e) LEVEL STEUERT LAST, VOLUMEN UND KOMPLEXITÄT:
    - GEWICHTE: Gewichtsangaben MÜSSEN exakt aus den im Inventar genannten Gewichtsabstufungen stammen (z. B. KB 16 | 24 kg, Sandbag 10 | 20 kg).
 
 f) DAUER & TEILNEHMERZAHL BESTIMMEN STATIONS- UND ÜBUNGSANZAHL:
-   - Dauer '${prefs.duration}' und ${prefs.participants} Teilnehmer ergeben ${stationCount} Stationen.
-   - Bei vielen Teilnehmern sicherstellen, dass Geräte nicht überbucht werden (Kapazitätsregel: max 1 Person / 1 Team pro Gerät gleichzeitig).
+   - ${prefs.participants} Teilnehmer${partner ? ` = ${teams} Teams` : ""}. Geräte dürfen nicht überbucht werden (Kapazitätsregel: max 1 Person / 1 Team pro Gerät gleichzeitig, siehe GERÄTE-KAPAZITÄT).
 
 g) MUST-HAVE:
    - Falls Must-Have-Übungen vorgegeben sind (${prefs.mustHave || "keine"}), diese am Ende integrieren, sofern sicher, im Inventar vorhanden und NICHT im Widerspruch zu den Trainingshinweisen.`;
@@ -553,20 +634,16 @@ g) MUST-HAVE:
     : `INDIVIDUELLER MODUS:
        - Jeder Athlet absolviert die Stationen für sich (oder in einer Rotationswelle), mit individuellen Rep-Zielen und Pacing.`;
 
-  // --- 5. DYNAMISCHE MULTI-STATIONEN & ROTATION ---
+  // --- 5. GERÄTE-KAPAZITÄT (vom Server vorgerechnet) & OPTIONALER STATIONSPLAN ---
+  const usesStations = structure?.id === "station-rotation" || (!structure && prefs.participants > 8);
   const stationArchitectureInstruction = `
-     DYNAMISCHE STATIONEN- & ROTATIONS-ARCHITEKTUR (FÜR ${prefs.participants} TEILNEHMER):
-     - Dynamisch berechnete Stationenanzahl: ${stationCount} Stationen (basierend auf ${prefs.participants} Teilnehmern und Dauer '${prefs.duration}').
-     - Baue das Hauptworkout (Workout 1) als intelligentes **Mehr-Stationen-System (${stationCount} Stationen)** oder **Rotations-Zirkel** auf.
-     - FREIE GERÄTE-AUSWAHL: Wähle für jede Station gezielt das am besten zum Fokus passende Gerät aus dem Inventar. Ordne Stationen NICHT starr nach Kategorien zu.
-     - GERÄTEKAPAZITÄT & ROTATION:
-       * Wenn im Inventar eine Gerätezahl erkennbar ist (z. B. "2 Rower", "2 SkiErgs", "2 Bikes", "2 Sled Push", "4 Sandbags"), teile die ${prefs.participants} Teilnehmer so ein, dass pro Einzelgerät maximal 1 Person (bzw. bei YGIG maximal 1 Team) gleichzeitig auf dem Gerät arbeitet.
-       * Erwähne diese Einteilung und Rotation explizit in 'coachStrategy'.
-     - STATIONSPLAN (Feld 'stations' in Workout 1): Wenn Workout 1 als Stationen- oder Zirkeltraining aufgebaut ist, befülle das Array 'workout1.stations' mit den konkreten Stationen:
-       * Schema pro Eintrag: { "name": "Station 1: ...", "equipment": "...", "athletes": <Zahl>, "rotation": "..." }
-       * PFLICHT: Die Summe von 'athletes' über alle Stationen MUSS exakt der Teilnehmerzahl (${prefs.participants}) entsprechen!
-     - Aufteilung: Die Athleten teilen sich gleichmäßig auf die Stationen auf und rotieren (z.B. nach festen Zeitintervallen oder Runden).
-     - KEIN LEERLAUF: Alle Teilnehmer sind gleichzeitig aktiv beschäftigt!`;
+     GERÄTE-KAPAZITÄT FÜR ${prefs.participants} TEILNEHMER${partner ? ` (${teams} TEAMS)` : ""} (vom Server berechnet, VERBINDLICH):
+${capacityText}
+     - Ist ein Gerät KNAPP, nutze Wechsel (Partner-Wechsel, Pacer/Station, Wellenstart) oder setze es nur an einer Station ein. Erkläre die Einteilung in 'coachStrategy'.
+     - KEIN LEERLAUF: Alle Teilnehmer sind gleichzeitig aktiv beschäftigt.
+     ${usesStations
+       ? `- STATIONSPLAN: Befülle 'workout1.stations' ({ name, equipment, athletes, rotation }). Die Summe von 'athletes' MUSS exakt ${prefs.participants} sein. Richtwert: ${stationCount} Stationen.`
+       : `- Kein Stationsplan nötig: 'workout1.stations' nur befüllen, wenn die vorgegebene Struktur echte Stationen hat.`}`;
 
   // --- 6. ANTI-EINTÖNIGKEIT & BEWEGUNGSVIELFALT ---
   const movementMatrixInstruction = `
@@ -590,10 +667,10 @@ g) MUST-HAVE:
 
   // --- 8. VARIANZ-ANKER (ZULETZT PROGRAMMIERT) ---
   let recentInstruction = "";
-  if (recentWorkouts && recentWorkouts.length > 0) {
-    const list = recentWorkouts
-      .slice(0, 5)
-      .map((w, i) => `${i + 1}. "${w.title}" (Übungen: ${w.mainExercises.join(", ") || "Keine gelistet"})`)
+  if (recent.length > 0) {
+    const list = recent
+      .slice(0, 6)
+      .map((w, i) => `${i + 1}. "${w.title}"${w.structureId ? ` [Struktur: ${w.structureId}]` : ""} (Übungen: ${w.mainExercises.join(", ") || "Keine gelistet"})`)
       .join("\n");
 
     recentInstruction = `
@@ -603,7 +680,7 @@ ${list}
 
      REGELN GEGEN EINTÖNIGKEIT:
      - Der Hauptteil (Workout 1) darf HÖCHSTENS 2 Übungen mit den letzten 2 Workouts der obigen Liste teilen!
-     - Wähle eine ANDERE Trainingsstruktur (z.B. Wechsel zwischen EMOM, AMRAP, Chipper, Intervallen, Stationen-Zirkel, For Time) als das zuletzt generierte Workout (${recentWorkouts[0]?.title || "letztes Workout"}).`;
+     - ${structure ? "Die Struktur ist unten fest vorgegeben; variiere vor allem Übungen, Geräte und Distanzen." : `Wähle eine ANDERE Trainingsstruktur als das zuletzt generierte Workout (${recent[0]?.title || "letztes Workout"}).`}`;
   }
 
   // --- 9. FORMAT-SPEZIFISCHE LOGIK ---
@@ -640,6 +717,27 @@ ${list}
       * Megan Jacoby: Weltklasse HYROX-Pacing, schnelle Transitions, enorme Ausdauer auf SkiErg, Rower und Burpee Broad Jumps.
       * Rich Froning: Legendäre Arbeitskapazität, flüssige Couplets, geschickte Runden-Rotationen und eiserne Konstanz.`;
   }
+
+  // --- 10. VORGEGEBENE STRUKTUR & BLOCK-FORMAT ---
+  const structureInstruction = structure
+    ? `VORGEGEBENE STRUKTUR (VERBINDLICH): "${structure.name}" – ${structure.summary}
+     Baue Workout 1 / Workout 2 GENAU nach diesem Bauplan:${structure.blueprint({
+       participants: prefs.participants,
+       teams,
+       partner,
+       duration: prefs.duration,
+       ergCount: countErgs(inventoryItems),
+     })}
+     - Format, Fokus, Level und Trainingshinweise bestimmen die AUSWAHL der Übungen innerhalb dieses Bauplans.`
+    : `STRUKTUR: Frei wählbar passend zum Format. Nutze dafür passende Blocks.`;
+
+  const blockFormatInstruction = `
+     BLOCK-FORMAT FÜR workout1 / workout2 (PFLICHT):
+     - Liefere die Übungen von workout1 und workout2 AUSSCHLIESSLICH im Feld 'blocks' (das Feld 'exercises' dort weglassen).
+     - Jeder Block: { type, label?, rounds?, workTime?, restTime?, timeCap?, repScheme?, partnerMode?, note?, exercises[] }.
+     - Zeiten im Poster-Format mit Backtick: '1\`', '40s\`', '12\`'. 'rounds' nur als Zahl.
+     - Schreibe Zeit/Runden NICHT zusätzlich in die Übungsnamen – das Poster zeigt sie aus den Block-Feldern.
+     - Briefing, Warmup und Cooldown weiterhin mit 'exercises' (ohne blocks).`;
 
   const prompt = `
     Erstelle einen detaillierten Trainingsplan (Workout of the Day).
@@ -679,6 +777,10 @@ ${list}
     ${recentInstruction}
 
     ${formatInstruction}
+
+    ${structureInstruction}
+
+    ${blockFormatInstruction}
     
     2. EQUIPMENT & INVENTAR-NUTZUNG (STRIKTE PFLICHT):
        - INVENTAR = AUSWAHL: Unten steht das komplette Inventar. Wähle gezielt nur die Geräte, die den Trainingsreiz am besten erzeugen. Weniger, passendes Equipment ist besser als möglichst viel:
@@ -708,7 +810,7 @@ ${invSummary.formattedText}
        - Workout 2 (Finisher) - Optional
        - Cooldown (5\`)
        
-       WICHTIG ZUR VARIANZ: Vermeide es, immer das gleiche Muster (Hauptteil + Finisher) zu nutzen. Nutze stattdessen abwechslungsreiche Strukturen: Manchmal nur ein langes Chipper-Workout (dann lass Workout 2 weg / setze es auf null), manchmal ein Kraftteil gefolgt von einem kurzen Metcon, manchmal EMOMs, AMRAPs oder Intervalle.
+       WICHTIG ZUR VARIANZ: ${structure ? "Halte dich an die VORGEGEBENE STRUKTUR (inkl. ob workout2 null ist)." : "Vermeide es, immer das gleiche Muster (Hauptteil + Finisher) zu nutzen. Nutze abwechslungsreiche Strukturen: Chipper (workout2 = null), Kraftteil + Metcon, EMOMs, AMRAPs oder Intervalle."}
        
        WICHTIG ZU STRATEGIEN (athleteStrategy, max. 220 Zeichen): 
        - Die 'athleteStrategy' MUSS kompakt (max. 220 Zeichen) eine Empfehlung zur Aufteilung (Runden/Reps), zur Partner-Aufteilung (bei YGIG) und eine geschätzte Zielzeit für das Fortgeschrittene-Level enthalten. Beispiel: "Empfehlung: 20 Runden Cindy (5/10/15), Zielzeit ca. 35–40 Min."
@@ -757,14 +859,28 @@ ${invSummary.formattedText}
   try {
     let plan = await callModel();
 
-    // Minimale Validierung: title string und workout1.exercises als nicht-leeres Array
-    if (!isValidWorkoutPlan(plan)) {
-      console.warn("[ai] WorkoutPlan unvollständig, starte 1x Retry...");
-      plan = await callModel("ACHTUNG KORREKTUR: Stelle zwingend sicher, dass 'title' ein gültiger String ist und 'workout1.exercises' mindestens eine vollständige Übung enthält!");
+    // Pruefung + hoechstens EINE Korrekturrunde mit konkreten Fehlern
+    let problems = checkGeneratedPlan(plan, prefs, structure);
+    if (problems.length > 0) {
+      console.warn("[ai] Korrekturrunde:", problems.join(" | "));
+      const corrected = await callModel(
+        `ACHTUNG KORREKTUR – die letzte Antwort hatte diese Fehler, behebe sie alle:\n- ${problems.join("\n- ")}`
+      );
+      const correctedProblems = checkGeneratedPlan(corrected, prefs, structure);
+      // Nur uebernehmen, wenn die Korrektur gueltig ist und nicht schlechter
+      if (isValidWorkoutPlan(corrected) && (correctedProblems.length <= problems.length || !isValidWorkoutPlan(plan))) {
+        plan = corrected;
+        problems = correctedProblems;
+      }
       if (!isValidWorkoutPlan(plan)) {
         throw new Error("Generierter Workout-Plan ist unvollständig (Titel oder Übungen fehlen).");
       }
+      if (problems.length > 0) {
+        console.warn("[ai] Nach Korrektur verbleibend:", problems.join(" | "));
+      }
     }
+
+    if (structure) plan.structureId = structure.id;
     
     plan.scheduledDate = prefs.date;
     plan.scheduledTime = prefs.time;
@@ -782,6 +898,7 @@ ${invSummary.formattedText}
       };
     }
 
+    recordWorkout(plan);
     return plan;
   } catch (error) {
     console.error("Fehler bei der Generierung des Workouts (Server):", error);

@@ -8,6 +8,7 @@ import {
   Coach,
   Exercise,
 } from "../types";
+import { AUTO_STRUCTURE, isSelectableStructure } from "../utils/structureCatalog";
 
 export const VALID_LOCATION_TYPES: LocationType[] = ["Indoor", "Outdoor"];
 export const VALID_FITNESS_LEVELS: FitnessLevel[] = Object.values(FitnessLevel);
@@ -42,6 +43,7 @@ export const DEFAULT_EQUIPMENT =
 export interface RecentWorkoutSummary {
   title: string;
   mainExercises: string[];
+  structureId?: string;
 }
 
 /**
@@ -99,6 +101,7 @@ export function validatePrefs(input: any): UserPreferences {
   const ygig = Boolean(obj.ygig);
   const winterStyle = Boolean(obj.winterStyle);
   const skipWeather = Boolean(obj.skipWeather);
+  const structure = isSelectableStructure(obj.structure) ? obj.structure : AUTO_STRUCTURE;
 
   const rawZip = typeof obj.zipCode === "string" ? obj.zipCode.trim() : "";
   const zipCode = /^\d{5}$/.test(rawZip) ? rawZip : "";
@@ -135,6 +138,7 @@ export function validatePrefs(input: any): UserPreferences {
     ygig,
     winterStyle,
     skipWeather,
+    structure,
   };
 }
 
@@ -160,7 +164,7 @@ export function validateExistingExercises(input: any): string[] {
 
 export function validateRecent(input: any): RecentWorkoutSummary[] {
   if (!Array.isArray(input)) return [];
-  return input.slice(0, 5).map((item) => {
+  return input.slice(0, 8).map((item) => {
     const obj = typeof item === "object" && item !== null ? item : {};
     const title = sanitizeText(obj.title, 100) || "Workout";
     const rawExercises = Array.isArray(obj.mainExercises) ? obj.mainExercises : [];
@@ -168,6 +172,7 @@ export function validateRecent(input: any): RecentWorkoutSummary[] {
       .slice(0, 12)
       .map((ex: any) => sanitizeText(ex, 60))
       .filter(Boolean);
-    return { title, mainExercises };
+    const structureId = sanitizeText(obj.structureId, 40) || undefined;
+    return { title, mainExercises, ...(structureId ? { structureId } : {}) };
   });
 }
