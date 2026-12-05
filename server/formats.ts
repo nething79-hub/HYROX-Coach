@@ -31,6 +31,8 @@ export interface WorkoutStructure {
   requiresPartner?: boolean;
   /** Feste Struktur fuer ein bestimmtes Format (wird dann immer gewaehlt) */
   forFormat?: string;
+  /** Nur fuer diese Formate (leer = alle) */
+  formats?: string[];
   /** Bauplan fuer die KI */
   blueprint: (ctx: StructureContext) => string;
 }
@@ -51,6 +53,7 @@ export const STRUCTURES: WorkoutStructure[] = [
   {
     ...meta("hyrox-sim"),
     focus: [Focus.HYBRID, Focus.CARDIO],
+    formats: ["HYROX", "Hunter McIntyre", "Megan Jacoby", "Custom"],
     blueprint: (c) => `
       - workout1.blocks: GENAU 1 Block type "list" mit 'rounds' (z.B. "3" oder "4") und label "Rounds for Time" oder "Race Sim".
         Uebungen abwechselnd: Run (oder Ergometer) -> HYROX-Station -> Run -> HYROX-Station.
@@ -156,6 +159,7 @@ export const getStructureById = (id?: string): WorkoutStructure | undefined =>
 
 const fits = (s: WorkoutStructure, prefs: UserPreferences, partner: boolean): boolean => {
   if (s.forFormat) return false;
+  if (s.formats && !s.formats.includes(prefs.format)) return false;
   if (s.durations && !s.durations.includes(prefs.duration)) return false;
   if (s.minParticipants && prefs.participants < s.minParticipants) return false;
   if (s.requiresPartner && !partner) return false;

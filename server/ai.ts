@@ -424,7 +424,9 @@ export function repairWorkoutPlan(plan: WorkoutPlan): WorkoutPlan {
     const sec = plan[key];
     if (sec && typeof sec === "object") {
       if (typeof sec.title === "string") {
-        sec.title = truncateAtWord(sec.title, 40);
+        // "WORKOUT 1: HYROX LADDER" -> "HYROX LADDER" (Poster zeigt keine Abschnittsnummern)
+        const stripped = sec.title.replace(/^\s*(workout|wod|teil|part)\s*\d+\s*[:.\-–—]\s*/i, "");
+        sec.title = truncateAtWord(stripVenueInfo(stripped || sec.title), 40);
       }
       if ((key === "workout1" || key === "workout2") && typeof sec.athleteStrategy === "string" && sec.athleteStrategy.trim()) {
         sec.athleteStrategy = truncateAtWord(stripVenueInfo(sec.athleteStrategy), 220);
@@ -711,7 +713,7 @@ g) MUST-HAVE:
          * Option B (I-Go-You-Go Intervall): Partner A macht eine komplette Übungsfolge, Partner B pausiert vollständig. Danach Wechsel (1:1 Belastung zu Pause).
          * Option C (Synchron / Static Hold): Partner A arbeitet an den Wiederholungen, während Partner B eine Halteposition sichert (z.B. Plank, Wall Sit).
          * Option D (Shared Volume): Ein großes Rep-Ziel, das sich das Team frei oder in 10er-Blöcken teilt.
-       - Schreibe in den Sektionstitel 'YGIG' (z.B. 'Workout 1: YGIG TEAM GAUNTLET') und erkläre die Partner-Regel in 'athleteStrategy' und den Übungs-Notes.`
+       - Schreibe in den Sektionstitel 'YGIG' (z.B. 'YGIG TEAM GAUNTLET', OHNE Präfix 'Workout 1:') und erkläre die Partner-Regel in 'athleteStrategy' und den Übungs-Notes.`
     : `INDIVIDUELLER MODUS:
        - Jeder Athlet absolviert die Stationen für sich (oder in einer Rotationswelle), mit individuellen Rep-Zielen und Pacing.`;
 
@@ -867,7 +869,7 @@ ${list}
        - INVENTAR = AUSWAHL: Unten steht das komplette Inventar. Wähle gezielt nur die Geräte, die den Trainingsreiz am besten erzeugen. Weniger, passendes Equipment ist besser als möglichst viel:
 ${invSummary.formattedText}
        - STRIKTE INVENTAR-TREUE (KEIN PHANTOM-EQUIPMENT): Verwende AUSSCHLIESSHLICH Geräte, die im obigen Inventar aufgeführt sind.
-       - WICHTIG: Wenn der Modus YGIG, AMRAP, EMOM oder For Time ist, SCHREIBE DIESEN BEGRIFF IN DEN TITEL DER SEKTION (z.B. "Workout 1: YGIG STRENGTH" oder "AMRAP FINISHER").
+       - WICHTIG: Wenn der Modus YGIG, AMRAP, EMOM oder For Time ist, SCHREIBE DIESEN BEGRIFF IN DEN TITEL DER SEKTION (z.B. "YGIG STRENGTH" oder "AMRAP FINISHER"). Sektionstitel NIE mit "Workout 1:" / "Workout 2:" beginnen.
        - Feld 'usedEquipment': MUSS ALLE für dieses Workout tatsächlich benötigten Gegenstände aus dem Inventar auflisten. GRUPPIERE VARIANTEN MIT GEWICHTEN.
          Beispiel FALSCH: ["Kettlebell 16kg", "Kettlebell 24kg"]
          Beispiel RICHTIG: ["Sandbags 10 | 20 kg", "Kettlebells 16 | 24 kg", "Wallballs 6 | 9 kg", "Tyre 40 | 60 kg"]
