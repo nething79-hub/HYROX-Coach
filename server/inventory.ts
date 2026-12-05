@@ -222,6 +222,8 @@ export const findCapacityIssues = (
     if (!sec?.blocks) continue;
     for (const block of sec.blocks) {
       if (block.type === "stations") continue;
+      // Cash-out am Ende: Athleten kommen bei "For Time" zeitversetzt an -> keine Gleichzeitigkeit
+      if (block.type === "buyin" && /cash/i.test(block.label || "")) continue;
       // Kontext pro Block: Hinweise der Strategie gelten nur, wenn der Abschnitt nur diesen einen Block hat
       const single = sec.blocks.length === 1;
       const context = [single ? sec.coachStrategy : "", single ? sec.athleteStrategy : "", block.note, block.label, ...block.exercises.flatMap((e) => [e.notes, e.coachNotes])]
@@ -233,6 +235,7 @@ export const findCapacityIssues = (
         ["KB", /\b(kb|kettlebell)/i, /^(kb|kettlebell)/i],
         ["DB", /\b(db|dumbbell)/i, /^(db|dumbbell)/i],
         ["Wallballs", /wall\s?ball/i, /wall\s?ball/i],
+        ["Plates", /\bplates?\b|scheibe/i, /^plates?|scheibe/i],
       ] as const) {
         if (!block.exercises.some((e) => exRe.test(e.name))) continue;
         const item = items.find((i) => invRe.test(i.name) && i.count !== undefined);
