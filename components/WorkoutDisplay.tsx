@@ -4,6 +4,8 @@ import { getAlternativeExercise, askCoachAI } from '../services/geminiService';
 import { COACH_IMAGES } from '../utils/constants';
 import { TimerIcon, ActivityIcon, FlameIcon, TrophyIcon, CloudSunIcon, UserIcon, ClipboardIcon, ShareIcon, WhatsAppIcon, RefreshCwIcon, MessageCircleIcon, XIcon, GripVerticalIcon, DumbbellIcon, RefreshIcon, ChevronUpIcon, ChevronDownIcon, CheckCircleIcon, Edit2Icon, PlusIcon, TrashIcon, SaveIcon, InfoIcon, PrinterIcon, MaximizeIcon } from './Icons';
 import { toPng, toBlob } from 'html-to-image';
+import { PosterSectionBlocks, PosterBlockContext, PosterSectionKey } from './poster/blockRenderers';
+import { replaceExerciseInSection, removeExerciseFromSection, appendExerciseToSection, reorderExercisesInSection } from '../utils/blocks';
 
 interface WorkoutDisplayProps {
   plan: WorkoutPlan;
@@ -24,27 +26,6 @@ const getCorsImageUrl = (url: string) => {
   return `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=jpg&w=800&q=80&n=-1`;
 };
 
-// Helper logic to adjust reps string intelligently
-const adjustRepsString = (str: string, increment: boolean): string => {
-  // Regex: Group 1 = Number, Group 2 = Suffix (including space)
-  const match = str.match(/^(\d+)(.*)$/); 
-  if (!match) return str;
-  
-  let val = parseInt(match[1]);
-  const suffix = match[2]; // keep original spacing
-  const suffixClean = suffix.trim().toLowerCase();
-  
-  let step = 1;
-  if (suffixClean.includes('m') && !suffixClean.includes('min')) step = 50; // Distance (m) -> 50 steps
-  else if (suffixClean.includes('cal')) step = 5; // Calories -> 5 steps
-  else if (suffixClean.includes('s') || suffixClean.includes('min')) step = 5; // Time -> 5 steps
-  else step = 1; // Default Reps -> 1 step
-  
-  val = increment ? val + step : val - step;
-  if (val < 0) val = 0;
-  
-  return `${val}${suffix}`; 
-};
 
 
 // Hook to preload images as Base64
@@ -394,13 +375,6 @@ const CoachSectionCard = ({
 };
 
 // -- ATHLETE CARD (POSTER STYLE) --
-const getWeightToDisplay = (weight?: string, weightScaled?: string, isRx?: boolean) => {
-    const w = !isRx && weightScaled ? weightScaled : weight;
-    if (!w) return null;
-    const lower = w.toLowerCase().trim();
-    if (lower === 'bw' || lower === 'bodyweight' || lower === 'körpergewicht' || lower === '-') return null;
-    return w;
-};
 
 type PosterDensity = 'comfortable' | 'compact' | 'dense' | 'ultraDense';
 const POSTER_DENSITY_ORDER: PosterDensity[] = ['comfortable', 'compact', 'dense', 'ultraDense'];
@@ -695,25 +669,38 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
   const updateExercise = (sectionKey: keyof WorkoutPlan, index: number, field: keyof Exercise, val: string) => {
     if (!onSectionUpdate) return;
     const section = plan[sectionKey] as WorkoutSection;
-    const updatedExercises = [...section.exercises];
-    updatedExercises[index] = { ...updatedExercises[index], [field]: val };
-    onSectionUpdate(sectionKey, { ...section, exercises: updatedExercises });
+    // Blocks bleiben synchron (utils/blocks.ts)
+    onSectionUpdate(sectionKey, replaceExerciseInSection(section, index, { ...section.exercises[index], [field]: val }));
   };
-  
+
   const addExercise = (sectionKey: keyof WorkoutPlan) => {
      if (!onSectionUpdate) return;
      const section = plan[sectionKey] as WorkoutSection;
      const newEx: Exercise = { name: "New Exercise", reps: "10x", weight: "" };
-     onSectionUpdate(sectionKey, { ...section, exercises: [...section.exercises, newEx] });
+     onSectionUpdate(sectionKey, appendExerciseToSection(section, newEx));
   };
 
   const removeExercise = (sectionKey: keyof WorkoutPlan, index: number) => {
      if (!onSectionUpdate) return;
      const section = plan[sectionKey] as WorkoutSection;
-     const updatedExercises = [...section.exercises];
-     updatedExercises.splice(index, 1);
-     onSectionUpdate(sectionKey, { ...section, exercises: updatedExercises });
+     onSectionUpdate(sectionKey, removeExerciseFromSection(section, index));
   };
+
+  // Kontext fuer die Block-Renderer (components/poster/blockRenderers.tsx)
+  const blockCtx = (sectionKey: PosterSectionKey, tooltipPrefix: string): PosterBlockContext => ({
+    sectionKey,
+    tooltipPrefix,
+    styles: { listSpacing: styles.listSpacing, weightFontSize: styles.weightFontSize, listGridStyle, repsStyle, nameStyle },
+    isRx,
+    isEditing: Boolean(isEditing),
+    swapping,
+    activeTooltip,
+    setActiveTooltip,
+    onSwap,
+    onRepUpdate,
+    updateExercise,
+    removeExercise,
+  });
   
   const updateSectionTitle = (sectionKey: keyof WorkoutPlan, val: string) => {
       if (!onSectionUpdate) return;
@@ -932,99 +919,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
                 )}
 
                 {/* Grid list */}
-                <ul className={`${styles.listSpacing} pl-1 ml-1 mt-1 list-none`}>
-                    {plan.workout1.exercises.map((ex, i) => {
-                        const isSwapping = swapping === `workout1-${i}`;
-                        return (
-                          <li key={i} className={`group/item relative ${listGridStyle}`}>
-                             {/* Reps */}
-                             <div className={`${repsStyle} flex items-center justify-end gap-1 relative group/reps`}>
-                                 {isEditing ? (
-                                     <input 
-                                       value={ex.reps}
-                                       onChange={(e) => updateExercise('workout1', i, 'reps', e.target.value)}
-                                       className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-full text-right"
-                                     />
-                                 ) : (
-                                     onRepUpdate ? (
-                                        <>
-                                            <div className="flex flex-col opacity-0 group-hover/reps:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity absolute right-full mr-1 z-20 bg-black/90 rounded border border-gray-700 hide-on-export">
-                                                <button onClick={(e) => { e.stopPropagation(); onRepUpdate('workout1', i, adjustRepsString(ex.reps, true)); }} aria-label="Wiederholungen erhöhen" className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center hover:text-hyrox-yellow text-gray-400 focus-visible:ring-1 focus-visible:ring-hyrox-yellow focus-visible:outline-none"><ChevronUpIcon className="w-3.5 h-3.5" /></button>
-                                                <button onClick={(e) => { e.stopPropagation(); onRepUpdate('workout1', i, adjustRepsString(ex.reps, false)); }} aria-label="Wiederholungen verringern" className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center hover:text-hyrox-yellow text-gray-400 focus-visible:ring-1 focus-visible:ring-hyrox-yellow focus-visible:outline-none"><ChevronDownIcon className="w-3.5 h-3.5" /></button>
-                                            </div>
-                                            <span>{!isRx && ex.repsScaled ? ex.repsScaled : ex.reps}</span>
-                                        </>
-                                     ) : <span>{!isRx && ex.repsScaled ? ex.repsScaled : ex.reps}</span>
-                                 )}
-                             </div>
-                             
-                             <div className={`${nameStyle} flex items-center justify-between`}>
-                                {isEditing ? (
-                                    <div className="flex flex-grow gap-2">
-                                        <input 
-                                           value={ex.name}
-                                           onChange={(e) => updateExercise('workout1', i, 'name', e.target.value)}
-                                           className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-full"
-                                        />
-                                        <input 
-                                           value={ex.weight || ''}
-                                           onChange={(e) => updateExercise('workout1', i, 'weight', e.target.value)}
-                                           placeholder="kg"
-                                           className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-12 text-xs"
-                                        />
-                                        <button onClick={() => removeExercise('workout1', i)} aria-label="Übung entfernen" className="text-red-500 hover:text-red-400 focus-visible:ring-2 focus-visible:ring-hyrox-yellow focus-visible:outline-none rounded"><TrashIcon className="w-4 h-4" /></button>
-                                    </div>
-                                ) : (
-                                    isSwapping ? <span className="animate-pulse">Tausche...</span> : (
-                                      <>
-                                        <div className="flex items-center gap-1 group/info relative min-w-0">
-                                          <span className="break-words min-w-0">{ex.name}</span>
-                                          {ex.techniqueCue && (
-                                              <div className="relative flex items-center hide-on-export">
-                                                  <button
-                                                      type="button"
-                                                      onClick={(e) => {
-                                                          e.stopPropagation();
-                                                          setActiveTooltip(activeTooltip === `w1-${i}` ? null : `w1-${i}`);
-                                                      }}
-                                                      aria-label="Technik-Tipp anzeigen"
-                                                      className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-500 hover:text-hyrox-yellow cursor-pointer -ml-2"
-                                                  >
-                                                      <InfoIcon className="w-3.5 h-3.5" />
-                                                  </button>
-                                                  <div className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-52 p-2.5 bg-gray-900 border border-gray-700 text-xs text-gray-200 rounded shadow-xl transition-opacity z-50 ${
-                                                      activeTooltip === `w1-${i}` ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/info:opacity-100'
-                                                  }`}>
-                                                      <span className="font-bold text-hyrox-yellow block mb-0.5">Technik:</span>
-                                                      {ex.techniqueCue}
-                                                  </div>
-                                              </div>
-                                          )}
-                                        </div>
-                                        <div className="flex items-center gap-2 ml-auto pl-2">
-                                            {(() => {
-                                                const w = getWeightToDisplay(ex.weight, ex.weightScaled, isRx);
-                                                return w ? <span className={`font-mono text-gray-400 text-right whitespace-nowrap ${styles.weightFontSize}`}>{w}</span> : null;
-                                            })()}
-                                            {!isEditing && !isSwapping && onSwap && (
-                                              <button 
-                                                onClick={(e) => { e.stopPropagation(); onSwap('workout1', i); }}
-                                                className="hide-on-export text-gray-400 hover:text-hyrox-yellow opacity-0 group-hover/item:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-hyrox-yellow focus-visible:outline-none rounded"
-                                                title="Übung tauschen"
-                                                aria-label="Übung tauschen"
-                                              >
-                                                <RefreshCwIcon className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                        </div>
-                                      </>
-                                    )
-                                )}
-                             </div>
-                          </li>
-                        );
-                    })}
-                </ul>
+                <PosterSectionBlocks section={plan.workout1} ctx={blockCtx('workout1', 'w1')} />
                 {isEditing && (
                     <button 
                         onClick={() => addExercise('workout1')}
@@ -1085,97 +980,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
                     )}
 
                     {/* Grid list */}
-                    <ul className={`${styles.listSpacing} pl-1 ml-1 mt-1 list-none`}>
-                        {plan.workout2.exercises.map((ex, i) => {
-                           const isSwapping = swapping === `workout2-${i}`;
-                           return (
-                            <li key={i} className={`group/item relative ${listGridStyle}`}>
-                                <div className={`${repsStyle} flex items-center justify-end gap-1 relative group/reps`}>
-                                     {isEditing ? (
-                                         <input 
-                                           value={ex.reps}
-                                           onChange={(e) => updateExercise('workout2', i, 'reps', e.target.value)}
-                                           className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-full text-right"
-                                         />
-                                     ) : (
-                                         onRepUpdate ? (
-                                            <>
-                                                <div className="flex flex-col opacity-0 group-hover/reps:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity absolute right-full mr-1 z-20 bg-black/90 rounded border border-gray-700 hide-on-export">
-                                                    <button onClick={(e) => { e.stopPropagation(); onRepUpdate('workout2', i, adjustRepsString(ex.reps, true)); }} aria-label="Wiederholungen erhöhen" className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center hover:text-hyrox-yellow text-gray-400 focus-visible:ring-1 focus-visible:ring-hyrox-yellow focus-visible:outline-none"><ChevronUpIcon className="w-3.5 h-3.5" /></button>
-                                                    <button onClick={(e) => { e.stopPropagation(); onRepUpdate('workout2', i, adjustRepsString(ex.reps, false)); }} aria-label="Wiederholungen verringern" className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center hover:text-hyrox-yellow text-gray-400 focus-visible:ring-1 focus-visible:ring-hyrox-yellow focus-visible:outline-none"><ChevronDownIcon className="w-3.5 h-3.5" /></button>
-                                                </div>
-                                                <span>{!isRx && ex.repsScaled ? ex.repsScaled : ex.reps}</span>
-                                            </>
-                                         ) : <span>{!isRx && ex.repsScaled ? ex.repsScaled : ex.reps}</span>
-                                     )}
-                                </div>
-                                <div className={`${nameStyle} flex items-center justify-between`}>
-                                    {isEditing ? (
-                                        <div className="flex flex-grow gap-2">
-                                            <input 
-                                               value={ex.name}
-                                               onChange={(e) => updateExercise('workout2', i, 'name', e.target.value)}
-                                               className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-full"
-                                            />
-                                            <input 
-                                               value={ex.weight || ''}
-                                               onChange={(e) => updateExercise('workout2', i, 'weight', e.target.value)}
-                                               placeholder="kg"
-                                               className="bg-transparent border-b border-gray-700 focus:border-white outline-none w-12 text-xs"
-                                            />
-                                            <button onClick={() => removeExercise('workout2', i)} aria-label="Übung entfernen" className="text-red-500 hover:text-red-400 focus-visible:ring-2 focus-visible:ring-hyrox-yellow focus-visible:outline-none rounded"><TrashIcon className="w-4 h-4" /></button>
-                                        </div>
-                                    ) : (
-                                        isSwapping ? <span className="animate-pulse">Tausche...</span> : (
-                                          <>
-                                            <div className="flex items-center gap-1 group/info relative min-w-0">
-                                              <span className="break-words min-w-0">{ex.name}</span>
-                                              {ex.techniqueCue && (
-                                                  <div className="relative flex items-center hide-on-export">
-                                                      <button
-                                                          type="button"
-                                                          onClick={(e) => {
-                                                              e.stopPropagation();
-                                                              setActiveTooltip(activeTooltip === `w2-${i}` ? null : `w2-${i}`);
-                                                          }}
-                                                          aria-label="Technik-Tipp anzeigen"
-                                                          className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-500 hover:text-hyrox-yellow cursor-pointer -ml-2"
-                                                      >
-                                                          <InfoIcon className="w-3.5 h-3.5" />
-                                                      </button>
-                                                      <div className={`absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-52 p-2.5 bg-gray-900 border border-gray-700 text-xs text-gray-200 rounded shadow-xl transition-opacity z-50 ${
-                                                          activeTooltip === `w2-${i}` ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/info:opacity-100'
-                                                      }`}>
-                                                          <span className="font-bold text-hyrox-yellow block mb-0.5">Technik:</span>
-                                                          {ex.techniqueCue}
-                                                      </div>
-                                                  </div>
-                                              )}
-                                            </div>
-                                            <div className="flex items-center gap-2 ml-auto pl-2">
-                                                {(() => {
-                                                    const w = getWeightToDisplay(ex.weight, ex.weightScaled, isRx);
-                                                    return w ? <span className={`font-mono text-gray-400 text-right whitespace-nowrap ${styles.weightFontSize}`}>{w}</span> : null;
-                                                })()}
-                                                {!isEditing && !isSwapping && onSwap && (
-                                                  <button 
-                                                    onClick={(e) => { e.stopPropagation(); onSwap('workout2', i); }}
-                                                    className="hide-on-export text-gray-400 hover:text-hyrox-yellow opacity-0 group-hover/item:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-hyrox-yellow focus-visible:outline-none rounded"
-                                                    title="Übung tauschen"
-                                                    aria-label="Übung tauschen"
-                                                  >
-                                                    <RefreshCwIcon className="w-3.5 h-3.5" />
-                                                  </button>
-                                                )}
-                                            </div>
-                                          </>
-                                        )
-                                    )}
-                                </div>
-                            </li>
-                          );
-                        })}
-                    </ul>
+                    <PosterSectionBlocks section={plan.workout2} ctx={blockCtx('workout2', 'w2')} />
                      {isEditing && (
                         <button 
                             onClick={() => addExercise('workout2')}
@@ -1401,10 +1206,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
       };
       const newExercise = await getAlternativeExercise(exercise, section.title, effectiveSwapPrefs, allExercises);
       
-      const updatedSection = {
-        ...section,
-        exercises: section.exercises.map((ex, i) => i === index ? newExercise : ex)
-      };
+      const updatedSection = replaceExerciseInSection(section, index, newExercise);
 
       onPlanUpdate({
         ...plan,
@@ -1440,10 +1242,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
     const { sectionKey, index, previousExercise } = undoSwap;
     const section = plan[sectionKey];
     if (section) {
-      const updatedSection = {
-        ...section,
-        exercises: section.exercises.map((ex, i) => i === index ? previousExercise : ex)
-      };
+      const updatedSection = replaceExerciseInSection(section, index, previousExercise);
       onPlanUpdate({
         ...plan,
         [sectionKey]: updatedSection
@@ -1457,10 +1256,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
     const section = plan[sectionKey];
     if (!section) return;
 
-    const updatedSection = {
-        ...section,
-        exercises: section.exercises.map((ex, i) => i === index ? { ...ex, reps: newReps } : ex)
-    };
+    const updatedSection = replaceExerciseInSection(section, index, { ...section.exercises[index], reps: newReps });
     
     onPlanUpdate({
         ...plan,
@@ -1509,16 +1305,9 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
       const section = plan[sectionKey];
       if (!section) return;
 
-      const updatedExercises = [...section.exercises];
-      const [movedItem] = updatedExercises.splice(fromIndex, 1);
-      updatedExercises.splice(toIndex, 0, movedItem);
-
       onPlanUpdate({
           ...plan,
-          [sectionKey]: {
-              ...section,
-              exercises: updatedExercises
-          }
+          [sectionKey]: reorderExercisesInSection(section, fromIndex, toIndex)
       });
   };
 

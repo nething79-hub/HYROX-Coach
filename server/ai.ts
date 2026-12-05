@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus } from "../types";
 import { RecentWorkoutSummary } from "./validate";
+import { normalizeSectionBlocks } from "../utils/blocks";
 
 /**
  * WICHTIG: Der Key wird ausschliesslich hier, serverseitig, gelesen.
@@ -340,6 +341,11 @@ export function repairWorkoutPlan(plan: WorkoutPlan): WorkoutPlan {
       }
       if (Array.isArray(sec.exercises)) {
         sec.exercises = sec.exercises.map((e) => repairExercise(e));
+      }
+      // Block-Modell: Blocks saeubern und `exercises` daraus neu aufbauen.
+      // Ohne `blocks` bleibt der Abschnitt unveraendert (Legacy).
+      if (Array.isArray(sec.blocks)) {
+        (plan as any)[key] = normalizeSectionBlocks(sec, repairExercise);
       }
     }
   }
