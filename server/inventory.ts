@@ -222,10 +222,26 @@ export const findCapacityIssues = (
     if (!sec?.blocks) continue;
     for (const block of sec.blocks) {
       if (block.type === "stations") continue;
-      const context = [sec.coachStrategy, sec.athleteStrategy, block.note, block.label, ...block.exercises.flatMap((e) => [e.notes, e.coachNotes])]
+      // Kontext pro Block: Hinweise der Strategie gelten nur, wenn der Abschnitt nur diesen einen Block hat
+      const single = sec.blocks.length === 1;
+      const context = [single ? sec.coachStrategy : "", single ? sec.athleteStrategy : "", block.note, block.label, ...block.exercises.flatMap((e) => [e.notes, e.coachNotes])]
         .filter(Boolean)
         .join(" ");
       if (ROTATION_HINT.test(context)) continue;
+      // Kleingeraete mit Gewichtsstufen (KB, DB, Wallball): Gesamtzahl reicht nicht fuer alle gleichzeitig
+      for (const [label, exRe, invRe] of [
+        ["KB", /\b(kb|kettlebell)/i, /^(kb|kettlebell)/i],
+        ["DB", /\b(db|dumbbell)/i, /^(db|dumbbell)/i],
+        ["Wallballs", /wall\s?ball/i, /wall\s?ball/i],
+      ] as const) {
+        if (!block.exercises.some((e) => exRe.test(e.name))) continue;
+        const item = items.find((i) => invRe.test(i.name) && i.count !== undefined);
+        if (!item || item.count === undefined) continue;
+        const total = item.perWeight ? item.count * Math.max(1, item.weights.length) : item.count;
+        if (total < groups) {
+          issues.push(`${label} (insgesamt ${total} für ${groups} ${unit}) im Block "${block.label || block.type}" von "${sec.title || "Workout"}"`);
+        }
+      }
       // Double DB/KB: pro Person 2 gleiche Gewichte -> Paare zaehlen
       for (const [label, re] of [["Double DB", /\b(db|dumbbell)/i], ["Double KB", /\b(kb|kettlebell)/i]] as const) {
         const doubles = block.exercises.filter((e) => /\b(double|dual|2x|zwei)\b/i.test(e.name) && re.test(e.name));
