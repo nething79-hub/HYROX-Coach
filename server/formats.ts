@@ -33,6 +33,8 @@ export interface WorkoutStructure {
   forFormat?: string;
   /** Nur fuer diese Formate (leer = alle) */
   formats?: string[];
+  /** Gut fuer grosse Gruppen (eingebaute Rotation/Wellen) - wird ab 12 Personen bevorzugt */
+  groupFriendly?: boolean;
   /** Bauplan fuer die KI */
   blueprint: (ctx: StructureContext) => string;
 }
@@ -54,6 +56,7 @@ export const STRUCTURES: WorkoutStructure[] = [
     ...meta("hyrox-sim"),
     focus: [Focus.HYBRID, Focus.CARDIO],
     formats: ["HYROX", "Hunter McIntyre", "Megan Jacoby", "Custom"],
+    groupFriendly: true,
     blueprint: (c) => `
       - workout1.blocks: GENAU 1 Block type "list" mit 'rounds' (z.B. "3" oder "4") und label "Rounds for Time" oder "Race Sim".
         Uebungen abwechselnd: Run (oder Ergometer) -> HYROX-Station -> Run -> HYROX-Station.
@@ -64,6 +67,7 @@ export const STRUCTURES: WorkoutStructure[] = [
   },
   {
     ...meta("emom-amrap"),
+    groupFriendly: true,
     focus: [Focus.HYBRID, Focus.VO2MAX, Focus.STRENGTH],
     blueprint: () => `
       - workout1.blocks: 2 Blocks.
@@ -84,6 +88,7 @@ export const STRUCTURES: WorkoutStructure[] = [
   },
   {
     ...meta("erg-intervals"),
+    groupFriendly: true,
     focus: [Focus.CARDIO, Focus.VO2MAX],
     blueprint: (c) => `
       - workout1.blocks: 1–2 Blocks type "interval" MIT workTime UND restTime (z.B. 3\` on / 1\` off, 40s\` on / 20s\` off), rounds passend.
@@ -110,6 +115,7 @@ export const STRUCTURES: WorkoutStructure[] = [
   },
   {
     ...meta("partner-engine"),
+    groupFriendly: true,
     focus: [Focus.HYBRID, Focus.CARDIO],
     requiresPartner: true,
     blueprint: (c) => `
@@ -121,6 +127,7 @@ export const STRUCTURES: WorkoutStructure[] = [
   },
   {
     ...meta("station-rotation"),
+    groupFriendly: true,
     focus: [Focus.HYBRID, Focus.STRENGTH, Focus.CARDIO],
     minParticipants: 6,
     blueprint: (c) => `
@@ -131,9 +138,10 @@ export const STRUCTURES: WorkoutStructure[] = [
   {
     ...meta("ascending-ladder"),
     focus: [Focus.VO2MAX, Focus.HYBRID],
-    blueprint: () => `
-      - workout1.blocks: 1 Block type "ladder" mit repScheme aufsteigend (z.B. "2-4-6-8-10-12-14") und timeCap 12–20\`, 2–3 Uebungen. 'reps' der Uebungen leer lassen.
-      - workout2: optional ein kurzer "interval"-Finisher oder null.`,
+    blueprint: (c) => `
+      - workout1.blocks: 1 Block type "ladder" mit repScheme aufsteigend (z.B. "2-4-6-8-10-12-14") und timeCap ${c.duration === Duration.SHORT ? "15–18" : "18–24"}\`, 2–3 Uebungen. 'reps' der Uebungen leer lassen.
+        Bei ${c.participants} Personen nur Geraete, die fuer alle gleichzeitig reichen (siehe GERÄTE-KAPAZITÄT), sonst Wellenstart in 'note'.
+      - workout2: ${c.duration === Duration.SHORT ? "null" : "ein Ergometer-Finisher (type \"interval\", z.B. Row / Ski / Bike im Wechsel, 6–10 Min) – Pflicht beim Format HYROX"}.`,
   },
   // ---- Feste Strukturen fuer Formate mit klarer Vorgabe ----
   {
@@ -194,8 +202,15 @@ export const pickStructure = (
   if (pool.length === 0) pool = all;
   if (pool.length === 0) return undefined;
 
-  // Passt zum Fokus -> 3x Gewicht, Partner-Struktur im Partner-Modus bevorzugen
-  const weights = pool.map((s) => (s.focus.includes(prefs.focus) ? 3 : 1) * (partner && s.requiresPartner ? 2 : 1));
+  // Passt zum Fokus -> 3x Gewicht, Partner-Struktur im Partner-Modus bevorzugen,
+  // ab 12 Personen Strukturen mit eingebauter Rotation bevorzugen (knappe Geraete)
+  const big = prefs.participants >= 12;
+  const weights = pool.map(
+    (s) =>
+      (s.focus.includes(prefs.focus) ? 3 : 1) *
+      (partner && s.requiresPartner ? 2 : 1) *
+      (big ? (s.groupFriendly ? 2 : 0.4) : 1)
+  );
   const total = weights.reduce((a, b) => a + b, 0);
   let r = random() * total;
   for (let i = 0; i < pool.length; i++) {
