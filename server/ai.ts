@@ -3,7 +3,7 @@ import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus } from "../
 import { RecentWorkoutSummary } from "./validate";
 import { normalizeSectionBlocks, flattenBlocks, getSectionBlocks } from "../utils/blocks";
 import { pickStructure, WorkoutStructure } from "./formats";
-import { parseInventory, formatCapacity, countErgs, findPhantomEquipment } from "./inventory";
+import { parseInventory, formatCapacity, countErgs, findPhantomEquipment, findCapacityIssues } from "./inventory";
 import { mergeRecent, recordWorkout } from "./history";
 
 /**
@@ -285,6 +285,8 @@ function cleanFieldEdge(val: string): string {
 export function cleanWeight(val: string): string {
   if (!val) return "";
   if (/plate|scheibe|stück|stk\b/i.test(val)) return "";
+  // Koerpergewicht / 0 kg -> kein Gewicht anzeigen
+  if (/^\s*(0+([.,]0+)?\s*(kg)?(\s*\|\s*0+([.,]0+)?\s*(kg)?)?|bw|bodyweight|body weight|körpergewicht|koerpergewicht|-)\s*$/i.test(val)) return "";
   let w = val
     .replace(/^\s*(kb|db|lh|bb|kettlebells?|dumbbells?|langhantel|barbell|sandbags?|wall\s?balls?|ball|med\s?ball|tyre|reifen)\b[\s:]*/i, "")
     .trim();
@@ -534,6 +536,29 @@ export function checkGeneratedPlan(
   const phantom = findPhantomEquipment(names, prefs.equipment);
   if (phantom.length > 0) {
     problems.push(`Folgende Geräte stehen NICHT im Inventar und müssen ersetzt werden: ${phantom.join(", ")}.`);
+  }
+
+  // Knappe Geraete in Blocks, in denen alle gleichzeitig arbeiten
+  const items = parseInventory(prefs.equipment);
+  const capacity = findCapacityIssues([plan.workout1, plan.workout2].filter(Boolean), items, prefs.participants, Boolean(prefs.ygig));
+  if (capacity.length > 0) {
+    problems.push(
+      `Geräte überbucht (alle arbeiten gleichzeitig): ${capacity.join("; ")}. Löse das mit Wellenstart/Rotation/Partner-Wechsel (und schreibe die Regel in den Block-'note' bzw. 'coachStrategy') oder ersetze das Gerät durch etwas ausreichend Vorhandenes.`
+    );
+  }
+
+  // Ausdauer-/VO2-Fokus ohne Ergometer, obwohl welche da sind
+  const mainNames = [plan.workout1, plan.workout2]
+    .flatMap((sec: any) => (sec ? flattenBlocks(getSectionBlocks(sec)) : []))
+    .map((e: Exercise) => e?.name || "");
+  const hasErgInInventory = countErgs(items) > 0;
+  const usesErg = mainNames.some((n) => /ski|row(er|ing)?\b|bike|cycling|skillmill|erg/i.test(n.replace(/\b(trx|upright|bent[- ]over|inverted|db|kb)\s+rows?\b/gi, " ")));
+  if (hasErgInInventory && !usesErg && (prefs.focus === Focus.CARDIO || prefs.focus === Focus.VO2MAX || structure?.id === "erg-intervals")) {
+    problems.push("Fokus/Struktur verlangt Ausdauer: Baue mindestens ein Ergometer (Rower, SkiErg, Bike oder Skillmill) in den Hauptteil ein.");
+  }
+  const genericErg = mainNames.filter((n) => /^(cardio\s*)?ergo(meter)?\b|cardio ergometer|ergometer sprint/i.test(n.trim()));
+  if (genericErg.length > 0) {
+    problems.push(`Ergometer konkret benennen statt "${genericErg[0]}" (z.B. "Row", "SkiErg", "Bike" oder bei Wechsel "Row / Ski / Bike").`);
   }
   return problems;
 }
@@ -849,10 +874,11 @@ ${invSummary.formattedText}
        - Feld 'equipmentRationale': 1-3 prägnante Sätze für den Coach, warum genau diese Geräte gewählt und welche bewusst weggelassen wurden (z.B. 'Sleds wegen Bodenfrost gestrichen, Rower als Pull-Ersatz').
 
     3. FORMATIERUNG, LÄNGENLIMITS & SAUBERKEIT (ESSENZIELL FÜR POSTER-FIT): 
-       - Feld 'title' (Poster-Haupttitel): MAXIMAL 35 Zeichen! Kurz und prägnant.
+       - Feld 'title' (Poster-Haupttitel): MAXIMAL 35 Zeichen! Kurz und prägnant. KEIN Ortsname, KEIN Wetter (kein 'Ludwigsburg', 'Frost', 'Winter', 'Rain' usw.) – der Titel beschreibt das Training.
        - Feld 'title' jeder Sektion (Sektionstitel): MAXIMAL 40 Zeichen!
        - Feld 'athleteStrategy' in workout1 / workout2: MAXIMAL 220 Zeichen!
-       - Feld 'name': NUR der Name der Übung (kurz, Abkürzungen wie KB, DB nutzen).
+       - Feld 'name': NUR der Name der Übung (kurz, Abkürzungen wie KB, DB nutzen). Ergometer IMMER konkret benennen ('Row', 'SkiErg', 'Bike', 'Skillmill'); bei Gerätewechsel z.B. 'Row / Ski / Bike'. Nie nur 'Ergometer'.
+       - Körpergewichtsübungen und Ergometer/Laufen: 'weight' leer lassen (NICHT '0 kg', NICHT 'BW').
        - Feld 'reps' & 'repsScaled': '20x', '400m', '45s'.
        - Feld 'weight' & 'weightScaled': NUR das Gewicht (z.B. '16 | 24 kg'). Schreibe HIER KEINE Sätze wie 'notes: ...' rein. Das zerstört das Layout.
        - Feld 'techniqueCue': Kurzer Technik-Tipp.

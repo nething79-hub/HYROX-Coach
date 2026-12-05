@@ -207,11 +207,15 @@ export const formatRounds = (rounds?: string): string | undefined => {
 /** "21-15-9", "21 / 15 / 9", "10,8,6" -> ["21","15","9"] */
 export const parseRepScheme = (scheme?: string): string[] => {
   if (!scheme) return [];
-  return scheme
+  // "2-4-6-8..." -> offenes Ende als eigene Stufe "…"
+  const open = /(\.\.\.|…|\+)\s*$/.test(scheme.trim());
+  const steps = scheme
+    .replace(/(\.\.\.|…|\+)\s*$/, "")
     .split(/\s*(?:-|–|—|\/|,|→|>)\s*|\s+/)
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\.+$/, ""))
     .filter(Boolean)
     .slice(0, 12);
+  return open && steps.length ? [...steps, "…"] : steps;
 };
 
 export interface BlockDescription {

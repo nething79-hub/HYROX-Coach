@@ -29,5 +29,7 @@ export const getWeightToDisplay = (weight?: string, weightScaled?: string, isRx?
   if (!w) return null;
   const lower = w.toLowerCase().trim();
   if (lower === 'bw' || lower === 'bodyweight' || lower === 'körpergewicht' || lower === '-') return null;
+  // "0 kg", "0 | 0 kg" (aeltere Workouts) nicht anzeigen
+  if (/^0+([.,]0+)?\s*(kg)?(\s*\|\s*0+([.,]0+)?\s*(kg)?)?$/.test(lower)) return null;
   return w;
 };

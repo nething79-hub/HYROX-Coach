@@ -54,6 +54,8 @@ export const STRUCTURES: WorkoutStructure[] = [
     blueprint: (c) => `
       - workout1.blocks: GENAU 1 Block type "list" mit 'rounds' (z.B. "3" oder "4") und label "Rounds for Time" oder "Race Sim".
         Uebungen abwechselnd: Run (oder Ergometer) -> HYROX-Station -> Run -> HYROX-Station.
+        Mindestens 4 VERSCHIEDENE HYROX-Stationen, davon mindestens 1 Ergometer (SkiErg oder Row) und - falls erlaubt und vorhanden - Sled Push oder Pull.
+        Knappe Geraete (siehe GERÄTE-KAPAZITÄT) per Wellenstart oder Stationsversatz loesen und die Regel in 'note' schreiben.
         Hauptteil ca. ${mainMinutes(c.duration)} Min. 'timeCap' setzen.
       - workout2: optional ein kurzer "buyin"-artiger Finisher ODER null.`,
   },
