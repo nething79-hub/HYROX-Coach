@@ -1,4 +1,5 @@
 import express from "express";
+import http from "http";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import {
@@ -40,19 +41,25 @@ import {
   validateRecent,
 } from "./server/validate";
 
+const getCliArg = (flag: string): string | undefined => {
+  const eqPrefix = `${flag}=`;
+  const eqArg = process.argv.find((a) => a.startsWith(eqPrefix));
+  if (eqArg) return eqArg.slice(eqPrefix.length);
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) return process.argv[idx + 1];
+  return undefined;
+};
+
 async function startServer() {
   const app = express();
-  const portArgIdx = process.argv.indexOf("--port");
-  const portFromArg = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : undefined;
+  const portFromArg = Number(getCliArg("--port")) || undefined;
   const envPort = process.env.DEFAULT_APP_PORT ? Number(process.env.DEFAULT_APP_PORT) : undefined;
   const rawPort = Number(process.env.PORT);
   // Never bind to 8080 which is reserved for Nginx in this container
   const validEnvPort = rawPort && rawPort !== 8080 ? rawPort : undefined;
   const PORT = portFromArg || envPort || validEnvPort || 3000;
 
-  const hostArgIdx = process.argv.indexOf("--host");
-  const hostFromArg = hostArgIdx !== -1 ? process.argv[hostArgIdx + 1] : undefined;
-  const HOST = hostFromArg || process.env.HOST || "0.0.0.0";
+  const HOST = getCliArg("--host") || process.env.HOST || "0.0.0.0";
 
   app.disable("x-powered-by");
   app.set("trust proxy", true);
@@ -328,12 +335,34 @@ async function startServer() {
   // Frontend
   // -------------------------------------------------------------------------
 
+  const httpServer = http.createServer(app);
+  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const disableHmr = process.env.DISABLE_HMR === "true";
+    // Start Vite initialization in parallel with binding port 3000 so health checks
+    // succeed immediately on cold boot, and share httpServer instead of opening port 24678.
+    const viteReady = createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: disableHmr ? false : { server: httpServer },
+        ...(disableHmr ? { ws: false } : {}),
+      },
       appType: "spa",
+    }).then((vite) => {
+      viteServer = vite;
+      return vite;
     });
-    app.use(vite.middlewares);
+
+    app.use((req, res, next) => {
+      if (viteServer) {
+        return viteServer.middlewares(req, res, next);
+      }
+      viteReady
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
@@ -342,10 +371,25 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
+  httpServer.listen(PORT, HOST, () => {
     console.log(`Server running on http://${HOST}:${PORT}`);
     securityBanner();
   });
+
+  const shutdown = () => {
+    httpServer.close(() => {
+      if (viteServer) {
+        viteServer.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

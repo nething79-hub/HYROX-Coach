@@ -549,7 +549,10 @@ export function checkGeneratedPlan(
 
   // Knappe Geraete in Blocks, in denen alle gleichzeitig arbeiten
   const items = parseInventory(prefs.equipment);
-  const capacity = findCapacityIssues([plan.workout1, plan.workout2].filter(Boolean), items, prefs.participants, Boolean(prefs.ygig));
+  const mainSections = [plan.workout1, plan.workout2].filter(
+    (s): s is NonNullable<typeof s> => Boolean(s)
+  );
+  const capacity = findCapacityIssues(mainSections, items, prefs.participants, Boolean(prefs.ygig));
   if (capacity.length > 0) {
     problems.push(
       `Geräte überbucht (alle arbeiten gleichzeitig): ${capacity.join("; ")}. Löse das mit Wellenstart/Rotation/Partner-Wechsel (und schreibe die Regel in den Block-'note' bzw. 'coachStrategy') oder ersetze das Gerät durch etwas ausreichend Vorhandenes.`
