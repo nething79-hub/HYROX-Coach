@@ -22,8 +22,8 @@ const getCorsImageUrl = (url: string) => {
   if (url.startsWith('/') || url.startsWith('blob:') || url.startsWith('data:') || !url.startsWith('http')) {
     return url;
   }
-  // w=800 optimizes file size
-  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=jpg&w=800&q=80&n=-1`;
+  // w=1200: scharf genug fuer den 1080px-Export
+  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&output=jpg&w=1200&q=85&n=-1`;
 };
 
 
@@ -566,8 +566,9 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
       const initialDensity = estimateInitialDensity(plan, isEditing);
       if (density !== initialDensity || scale !== 1) {
         if (content) {
-          content.style.transformOrigin = 'top center';
+          content.style.transformOrigin = 'top left';
           content.style.transform = '';
+          content.style.width = '';
         }
         setDensity(initialDensity);
         setScale(1);
@@ -580,8 +581,11 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
       return;
     }
 
-    content.style.transformOrigin = 'top center';
+    // Beim Verkleinern die Layout-Breite um 1/scale vergroessern, damit der
+    // skalierte Inhalt trotzdem die volle Posterbreite nutzt (statt mittig zu schrumpfen).
+    content.style.transformOrigin = 'top left';
     content.style.transform = scale < 1 ? `scale(${scale})` : '';
+    content.style.width = scale < 1 ? `${100 / scale}%` : '';
 
     const availableH = viewport.clientHeight;
     const neededH = content.scrollHeight;
@@ -749,7 +753,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
     <div 
       ref={ref} 
       onClick={() => setActiveTooltip(null)}
-      className="relative w-full max-w-md mx-auto aspect-[9/16] bg-black text-white overflow-hidden shadow-2xl rounded-sm flex flex-col font-sans group/card cursor-default"
+      className="relative w-full max-w-[540px] mx-auto aspect-[9/16] bg-black text-white overflow-hidden shadow-2xl rounded-sm flex flex-col font-sans group/card cursor-default"
     >
       {/* Background Image & Overlay */}
       <img 
@@ -1161,9 +1165,15 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
           await new Promise(resolve => setTimeout(resolve, 300));
 
           // PHASE 2: REAL CAPTURE
+          // Athlete-Poster immer in Story-Aufloesung exportieren (1080 x 1920),
+          // unabhaengig davon, wie breit es gerade am Bildschirm dargestellt wird.
+          const renderedWidth = elementRef.current.offsetWidth;
+          const pixelRatio = viewMode === 'athlete' && renderedWidth > 0
+              ? 1080 / renderedWidth
+              : qualityMultiplier;
           return await toBlob(elementRef.current, { 
               cacheBust: true, 
-              pixelRatio: qualityMultiplier, 
+              pixelRatio, 
               backgroundColor: '#111111',
               skipAutoScale: true,
               filter: filterFn as any
@@ -1429,7 +1439,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
       return (
           <div className="flex flex-col items-center gap-6">
              {/* SCALED/RX & EDIT MODE TOOLBAR (OUTSIDE POSTER) */}
-             <div className="w-full flex items-center justify-end max-w-md px-2 gap-2.5">
+             <div className="w-full flex items-center justify-end max-w-[600px] px-2 gap-2.5">
                  {!isEditing && (
                    <div className="flex items-center bg-gray-900 rounded-full p-1 border border-gray-800 shadow-sm">
                      <button 
@@ -1464,7 +1474,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
                  </button>
              </div>
 
-            <div className="bg-gray-900 p-2 md:p-6 rounded-sm border border-gray-800 shadow-2xl">
+            <div className="w-full max-w-[600px] bg-gray-900 p-2 md:p-6 rounded-sm border border-gray-800 shadow-2xl">
                {/* PASSING onRepUpdate to visible poster only */}
                <AthletePoster 
                  ref={posterRef} 
