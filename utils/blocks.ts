@@ -1,4 +1,5 @@
-import { BLOCK_TYPES, BlockType, Exercise, PartnerMode, WorkoutBlock, WorkoutSection } from '../types';
+import { BLOCK_TYPES, BlockTrack, BlockType, Exercise, PartnerMode, WorkoutBlock, WorkoutSection } from '../types';
+import { DEFAULT_TRACKS, formatTrackReps, formatTracksSummary, normalizeTrackExercise, normalizeTracks, stripTrackFields } from './tracks';
 
 /**
  * Hilfsfunktionen fuer das Block-Modell.
@@ -119,6 +120,23 @@ export const normalizeBlock = (
   if (repScheme) block.repScheme = repScheme;
   if (note) block.note = note;
   if (PARTNER_MODES.includes(raw.partnerMode)) block.partnerMode = raw.partnerMode;
+
+  // Zwei Varianten: Varianten saeubern, Reps je Variante auf die Anzahl bringen
+  if (block.type === 'tracks') {
+    let tracks = normalizeTracks(raw.tracks);
+    if (tracks.length < 2 && block.exercises.some((e) => Array.isArray(e.trackReps) && e.trackReps.length >= 2)) {
+      tracks = DEFAULT_TRACKS.map((t) => ({ ...t }));
+    }
+    if (tracks.length >= 2) {
+      block.tracks = tracks;
+      block.exercises = block.exercises.map((e) => normalizeTrackExercise(e, tracks.length));
+    } else {
+      block.type = 'list';
+    }
+  }
+  if (block.type !== 'tracks') {
+    block.exercises = block.exercises.map(stripTrackFields);
+  }
 
   // Ein Block ohne Uebungen ist nur sinnvoll, wenn er wenigstens einen Hinweis traegt.
   if (block.exercises.length === 0 && !block.note && !block.label) return null;
@@ -288,6 +306,11 @@ export const describeBlock = (block: WorkoutBlock): BlockDescription => {
     case 'buyin': {
       return { title: block.label || 'Buy-in', chips, ladder: [] };
     }
+    case 'tracks': {
+      if (rounds) chips.push(rounds);
+      if (block.timeCap) chips.push(`Cap ${block.timeCap}`);
+      return { title: block.label, chips, ladder: [] };
+    }
     default: {
       // list, partner, stations: Kopfzeile nur wenn Infos vorhanden
       if (block.partnerMode) chips.push(PARTNER_LABELS[block.partnerMode]);
@@ -303,7 +326,8 @@ export const describeBlock = (block: WorkoutBlock): BlockDescription => {
 /** Einzeilige Textform, z.B. "EMOM · Every 1` · × 12 Rounds" (fuer Share-Text / Coach-Karte). */
 export const describeBlockText = (block: WorkoutBlock): string => {
   const d = describeBlock(block);
-  return [d.title, d.highlight, d.ladder.length ? d.ladder.join('-') : undefined, ...d.chips]
+  const tracks = block.type === 'tracks' && block.tracks?.length ? formatTracksSummary(block.tracks) : undefined;
+  return [d.title, d.highlight, d.ladder.length ? d.ladder.join('-') : undefined, ...d.chips, tracks]
     .filter(Boolean)
     .join(' · ');
 };
@@ -320,6 +344,7 @@ export const estimateBlockWeight = (block: WorkoutBlock): number => {
   if (d.ladder.length > 0) weight += 1;
   if (block.type === 'amrap' || block.type === 'buyin') weight += 0.5; // Rahmen
   if (block.note) weight += 0.5;
+  if (block.type === 'tracks') weight += 1.5; // Tabellenkopf + Lauf-Hinweis
   return weight;
 };
 
@@ -336,7 +361,47 @@ export const formatSectionLines = (section: WorkoutSection | null | undefined): 
     const header = describeBlockText(block);
     if (header) lines.push(`[${header}]`);
     if (block.note) lines.push(block.note);
+    if (block.type === 'tracks' && block.tracks?.length) {
+      for (const e of block.exercises) {
+        const color = e.stationColor ? `[${e.stationColor}] ` : '';
+        const weight = e.weight && !e.trackWeights?.some(Boolean) ? ` (${e.weight})` : '';
+        lines.push(`- ${color}${e.name}: ${formatTrackReps(block.tracks, e)}${weight}`);
+      }
+      continue;
+    }
     for (const e of block.exercises) lines.push(`- ${e.reps} ${e.name} ${e.weight || ''}`);
   }
   return lines;
+};
+
+// ---------------------------------------------------------------------------
+// tracks-Blocks (Zwei Varianten)
+// ---------------------------------------------------------------------------
+
+/** Varianten des Blocks, in dem die Uebung (flacher Index) steht – sonst undefined. */
+export const getExerciseTracks = (
+  section: WorkoutSection | null | undefined,
+  flatIndex: number
+): BlockTrack[] | undefined => {
+  if (!section) return undefined;
+  const blocks = getSectionBlocks(section);
+  const offsets = getBlockOffsets(blocks);
+  for (let bi = 0; bi < blocks.length; bi++) {
+    const start = offsets[bi];
+    if (flatIndex >= start && flatIndex < start + blocks[bi].exercises.length) {
+      const b = blocks[bi];
+      return b.type === 'tracks' && b.tracks && b.tracks.length > 0 ? b.tracks : undefined;
+    }
+  }
+  return undefined;
+};
+
+/** Hat der Abschnitt einen tracks-Block? */
+export const hasTracksBlock = (section: WorkoutSection | null | undefined): boolean =>
+  getSectionBlocks(section).some((b) => b.type === 'tracks');
+
+/** Ersetzt einen ganzen Block und haelt `exercises` synchron. */
+export const replaceBlockInSection = <T extends WorkoutSection>(section: T, blockIndex: number, next: WorkoutBlock): T => {
+  const blocks = getSectionBlocks(section).map((b, i) => (i === blockIndex ? next : b));
+  return { ...section, blocks, exercises: flattenBlocks(blocks) };
 };

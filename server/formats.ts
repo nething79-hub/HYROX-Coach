@@ -1,4 +1,4 @@
-import { Duration, Focus, UserPreferences } from "../types";
+import { Duration, FitnessLevel, Focus, UserPreferences } from "../types";
 import { getStructureOption } from "../utils/structureCatalog";
 
 const meta = (id: string) => {
@@ -35,6 +35,8 @@ export interface WorkoutStructure {
   formats?: string[];
   /** Gut fuer grosse Gruppen (eingebaute Rotation/Wellen) - wird ab 12 Personen bevorzugt */
   groupFriendly?: boolean;
+  /** Nur auf ausdruecklichen Wunsch (Formular/URL), nie per Auto-Auswahl */
+  manualOnly?: boolean;
   /** Bauplan fuer die KI */
   blueprint: (ctx: StructureContext) => string;
 }
@@ -46,7 +48,19 @@ export interface StructureContext {
   duration: Duration;
   /** Gleichzeitig nutzbare Ergometer (Summe aller Rower/SkiErgs/Bikes) */
   ergCount: number;
+  /** Leistungsniveau (fuer Tempo-/Zeitannahmen, z.B. bei Zwei Varianten) */
+  level?: FitnessLevel;
 }
+
+/** Laufzeit-Annahmen je Level: Sekunden pro 100m inkl. Wechsel. */
+const runSecPer100 = (level?: FitnessLevel): number =>
+  level === FitnessLevel.ROOKIE ? 38 : level === FitnessLevel.PRO ? 26 : 31;
+
+const fmtSec = (sec: number): string => {
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return m > 0 ? `${m}:${String(s).padStart(2, "0")} Min` : `${s} s`;
+};
 
 const mainMinutes = (d: Duration): string =>
   d === Duration.SHORT ? "20–25" : d === Duration.LONG ? "45–60" : "30–40";
@@ -143,6 +157,38 @@ export const STRUCTURES: WorkoutStructure[] = [
         Bei ${c.participants} Personen nur Geraete, die fuer alle gleichzeitig reichen (siehe GERÄTE-KAPAZITÄT), sonst Wellenstart in 'note'.
       - workout2: ${c.duration === Duration.SHORT ? "null" : "ein Ergometer-Finisher (type \"interval\", z.B. Row / Ski / Bike im Wechsel, 6–10 Min) – Pflicht beim Format HYROX"}.`,
   },
+  {
+    ...meta("dual-track"),
+    groupFriendly: true,
+    manualOnly: true,
+    focus: [Focus.HYBRID, Focus.CARDIO, Focus.STRENGTH],
+    minParticipants: 4,
+    blueprint: (c) => {
+      const pace = runSecPer100(c.level);
+      const saved = 2 * pace; // 200m weniger pro Station
+      const stations = c.duration === Duration.SHORT ? "4–5" : c.duration === Duration.LONG ? "6–8 (ggf. rounds \"2\")" : "5–6";
+      return `
+      - Zwei Gruppen trainieren GLEICHZEITIG an denselben Stationen. Beide Varianten müssen GLEICH FORDERND sein und ungefähr GLEICH LANG dauern.
+        Der einzige Unterschied ist der Charakter: Variante 1 = viel Laufen, moderates Kraftvolumen. Variante 2 = wenig Laufen, deutlich mehr Kraftarbeit.
+      - workout1.blocks: GENAU 1 Block type "tracks" mit label (max. 24 Zeichen, z.B. "Run vs. Strength"), ${stations} Stationen, note mit der Ablaufregel in einem Satz (z.B. "Run → Station → Run → Station … Gelb und Blau starten gleichzeitig").
+        'tracks' = GENAU 2 Einträge in dieser Reihenfolge:
+          1) {"name":"Gelb","color":"Gelb","run":"400m","profile":"Lauf-lastig","estimate":"~XX\`"}
+          2) {"name":"Blau","color":"Blau","run":"200m","profile":"Kraft-lastig","estimate":"~XX\`"}
+        Vor JEDER Station läuft jede Variante ihre 'run'-Distanz. Laufen NICHT als eigene Übung listen.
+      - Jede Übung im Block = eine Station mit eigener 'stationColor' (Rot, Grün, Weiß, Silber, Lila, Pink, Orange, Türkis – keine doppelt, nicht Gelb/Blau) und 'trackReps' = [Gelb, Blau]. 'reps' = Wert für Gelb.
+      - REPS FÜR BLAU NICHT EINFACH VERDOPPELN. Leite sie pro Station aus dem ZEITBUDGET ab:
+        * Blau läuft pro Station 200m weniger. Bei Level "${c.level || "Fortgeschrittene"}" sind das ca. ${fmtSec(saved)} (≈ ${pace} s pro 100m). Diese Zeit füllt Blau an der Station mit zusätzlicher Arbeit.
+        * Rechne mit dem realistischen Tempo JEDER Übung inkl. kurzer Pausen bei Ermüdung (Richtwerte: KB Swing ~2 s/Wdh, Goblet Squat ~2,5 s, Wallball ~3 s, KB Snatch ~2,5 s, Burpee ~4 s, Lunge ~2,5 s, Carry ~1 s pro 1 m inkl. Absetzen, Sit-up / Russian Twist ~1,5 s).
+        * Berücksichtige die LOKALE ERMÜDUNG über die ganze Reihenfolge: Griff (Swings, Snatches, Carries), Schultern (Wallballs, Snatches, Presses), Beine (Squats, Lunges, Wallballs). Wo eine Region schon stark belastet ist, die Mehrarbeit kleiner halten und auf eine andere Station verlagern – oder für Blau ein höheres Gewicht in 'trackWeights' statt mehr Wiederholungen (nur Gewichte aus dem Inventar).
+        * Folge: Jede Station hat einen EIGENEN Faktor (typisch ×1,3 bis ×2,2). NIEMALS überall denselben Faktor.
+        * Gelb darf durch das viele Laufen nicht nur "leichter" sein: Gelb macht an den Stationen solides Volumen, damit die Kraft-Reize vergleichbar bleiben.
+      - 'estimate' je Variante = geschätzte Gesamtdauer inkl. Laufen für dieses Level. Die beiden Werte dürfen höchstens 10 % auseinanderliegen. Hauptteil ca. ${mainMinutes(c.duration)} Min.
+      - 'weight' im Format 'Frauen | Männer kg'. Gewichte müssen ausreichend vorhanden sein (beide Gruppen arbeiten gleichzeitig) – sonst Stationsversatz in 'note' beschreiben.
+      - coachStrategy: kurz erklären, wie die Varianten ausgeglichen sind (eingesparte Laufzeit → Mehrarbeit je Station) und wie die Gruppen eingeteilt werden (z.B. Läufer-Typen in Gelb, Kraft-Typen in Blau oder frei wählbar).
+      - athleteStrategy: Pacing-Tipp für BEIDE Varianten.
+      - workout2: null oder ein kurzer gemeinsamer Finisher für alle (type "amrap" oder "interval", 4–6 Min, ohne knappe Geräte).`;
+    },
+  },
   // ---- Feste Strukturen fuer Formate mit klarer Vorgabe ----
   {
     ...meta("murph"),
@@ -167,6 +213,7 @@ export const getStructureById = (id?: string): WorkoutStructure | undefined =>
 
 const fits = (s: WorkoutStructure, prefs: UserPreferences, partner: boolean): boolean => {
   if (s.forFormat) return false;
+  if (s.manualOnly) return false;
   if (s.formats && !s.formats.includes(prefs.format)) return false;
   if (s.durations && !s.durations.includes(prefs.duration)) return false;
   if (s.minParticipants && prefs.participants < s.minParticipants) return false;

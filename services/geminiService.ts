@@ -1,4 +1,4 @@
-import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan } from "../types";
+import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, BlockTrack } from "../types";
 
 /**
  * Client-seitiger API-Layer.
@@ -186,7 +186,9 @@ export const getAlternativeExercise = async (
   sectionTitle: string,
   prefs: UserPreferences,
   existingExercises: string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Nur bei Zwei-Varianten-Blocks: die Varianten, fuer die Reps geliefert werden sollen */
+  tracks?: BlockTrack[]
 ): Promise<Exercise> => {
   try {
     const data = await apiFetch<{ exercise?: Exercise }>(
@@ -196,6 +198,7 @@ export const getAlternativeExercise = async (
         sectionTitle,
         prefs,
         existingExercises,
+        ...(tracks && tracks.length > 0 ? { tracks } : {}),
       },
       signal
     );
