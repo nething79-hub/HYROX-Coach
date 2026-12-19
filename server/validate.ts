@@ -9,6 +9,7 @@ import {
   Exercise,
 } from "../types";
 import { AUTO_STRUCTURE, isSelectableStructure } from "../utils/structureCatalog";
+import { normalizeTracks } from "../utils/tracks";
 
 export const VALID_LOCATION_TYPES: LocationType[] = ["Indoor", "Outdoor"];
 export const VALID_FITNESS_LEVELS: FitnessLevel[] = Object.values(FitnessLevel);
@@ -151,7 +152,24 @@ export function validateOriginalExercise(input: any): Exercise {
     ...(obj.weight ? { weight: sanitizeText(obj.weight, 100) } : {}),
     ...(obj.weightScaled ? { weightScaled: sanitizeText(obj.weightScaled, 100) } : {}),
     ...(obj.techniqueCue ? { techniqueCue: sanitizeText(obj.techniqueCue, 300) } : {}),
+    ...(Array.isArray(obj.trackReps)
+      ? { trackReps: obj.trackReps.slice(0, 4).map((r: unknown) => sanitizeText(r, 30)) }
+      : {}),
+    ...(obj.stationColor ? { stationColor: sanitizeText(obj.stationColor, 20) } : {}),
   };
+}
+
+/** Varianten eines Zwei-Varianten-Blocks (fuer den Uebungs-Tausch). Ungueltig -> undefined. */
+export function validateTracks(input: unknown) {
+  const tracks = normalizeTracks(input).map((t) => ({
+    ...t,
+    name: sanitizeText(t.name, 16) || "Variante",
+    ...(t.run ? { run: sanitizeText(t.run, 16) } : {}),
+    ...(t.profile ? { profile: sanitizeText(t.profile, 24) } : {}),
+    ...(t.color ? { color: sanitizeText(t.color, 20) } : {}),
+    ...(t.estimate ? { estimate: sanitizeText(t.estimate, 12) } : {}),
+  }));
+  return tracks.length >= 2 ? tracks : undefined;
 }
 
 export function validateExistingExercises(input: any): string[] {

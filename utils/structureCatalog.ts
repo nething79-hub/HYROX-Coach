@@ -19,6 +19,7 @@ export const STRUCTURE_OPTIONS: StructureOption[] = [
   { id: "partner-engine", name: "Partner Engine Builder", summary: "Gemeinsam laufen, Erg-Wechsel, gemeinsamer Finisher (Partner-Modus)" },
   { id: "station-rotation", name: "Stationsrotation", summary: "Gruppen rotieren durch feste Stationen, gemeinsamer Finisher" },
   { id: "ascending-ladder", name: "Aufsteigende Leiter", summary: "Jede Runde mehr Wiederholungen, bis die Zeit abläuft" },
+  { id: "dual-track", name: "Zwei Varianten: Lauf vs. Kraft", summary: "2 Gruppen, gleich fordernd: Gelb läuft mehr (400m), Blau läuft weniger (200m) und macht mehr Kraftarbeit" },
 ];
 
 /** Feste Strukturen fuer Formate mit klarer Vorgabe (nicht im Formular waehlbar). */

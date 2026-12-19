@@ -1,7 +1,8 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus, Duration } from "../types";
+import { UserPreferences, WorkoutPlan, Exercise, TrainingPlan, Focus, Duration, BlockTrack } from "../types";
 import { RecentWorkoutSummary } from "./validate";
 import { normalizeSectionBlocks, flattenBlocks, getSectionBlocks } from "../utils/blocks";
+import { checkTrackBalance, formatTrackReps, formatTracksSummary, normalizeTrackExercise } from "../utils/tracks";
 import { pickStructure, WorkoutStructure } from "./formats";
 import { parseInventory, formatCapacity, countErgs, findPhantomEquipment, findCapacityIssues } from "./inventory";
 import { mergeRecent, recordWorkout } from "./history";
@@ -43,8 +44,23 @@ const exerciseSchema: Schema = {
     notes: { type: Type.STRING, description: "Interne Hinweise. Werden auf dem Athleten-Poster AUSGEBLENDET." },
     coachNotes: { type: Type.STRING, description: "Spezifische Anweisungen für den Coach." },
     techniqueCue: { type: Type.STRING, description: "Kurzer Technik-Tipp (1-2 Sätze) für saubere Ausführung." },
+    stationColor: { type: Type.STRING, description: "NUR in Blocks vom Typ 'tracks': Farbe der Station (Rot, Grün, Weiß, Silber, Lila, Pink, Orange, Türkis)." },
+    trackReps: { type: Type.ARRAY, items: { type: Type.STRING }, description: "NUR in Blocks vom Typ 'tracks': Reps/Distanz je Variante in der Reihenfolge von block.tracks, z.B. ['20x','34x']. Pro Station eigener, aus dem Zeitbudget abgeleiteter Wert." },
+    trackWeights: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Optional, NUR in Blocks vom Typ 'tracks': Gewicht je Variante, wenn eine Variante schwerer arbeiten soll, z.B. ['12 | 20 kg','16 | 24 kg']." },
   },
   required: ["name", "reps"],
+};
+
+const trackSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    name: { type: Type.STRING, description: "Name der Variante/Gruppe, z.B. 'Gelb'" },
+    color: { type: Type.STRING, description: "Farbname, z.B. 'Gelb' oder 'Blau'" },
+    run: { type: Type.STRING, description: "Laufdistanz vor jeder Station, z.B. '400m'" },
+    profile: { type: Type.STRING, description: "Charakter, z.B. 'Lauf-lastig' oder 'Kraft-lastig'" },
+    estimate: { type: Type.STRING, description: "Geschätzte Gesamtdauer der Variante inkl. Laufen, z.B. '~32`'" },
+  },
+  required: ["name", "run", "estimate"],
 };
 
 export const GYM_CONTEXT = "Standort Cult Fitness: Die Outdoor-Fläche hat KEINEN Rasen, sondern festen Untergrund und ist größtenteils überdacht. Laufrunden führen teilweise ins Freie.";
@@ -85,8 +101,8 @@ const blockSchema: Schema = {
   properties: {
     type: {
       type: Type.STRING,
-      enum: ["list", "interval", "amrap", "ladder", "partner", "stations", "buyin"],
-      description: "Blocktyp: list (For Time/Runden/Chipper), interval (EMOM ohne restTime, Intervalle/Tabata mit restTime), amrap, ladder (Rep-Schema), partner (YGIG/Split/Synchro), stations (Rotation), buyin (Buy-in/Cash-out).",
+      enum: ["list", "interval", "amrap", "ladder", "partner", "stations", "buyin", "tracks"],
+      description: "Blocktyp: list (For Time/Runden/Chipper), interval (EMOM ohne restTime, Intervalle/Tabata mit restTime), amrap, ladder (Rep-Schema), partner (YGIG/Split/Synchro), stations (Rotation), buyin (Buy-in/Cash-out), tracks (zwei gleich fordernde Varianten parallel, z.B. lauf-lastig vs. kraft-lastig).",
     },
     label: { type: Type.STRING, description: "Kurze Block-Ueberschrift (max. 24 Zeichen), z.B. 'Strength', 'Cash-out', 'Tabata'. Optional." },
     rounds: { type: Type.STRING, description: "Nur die Zahl der Runden, z.B. '3' oder '12'." },
@@ -96,6 +112,7 @@ const blockSchema: Schema = {
     repScheme: { type: Type.STRING, description: "Nur bei ladder: z.B. '21-15-9'." },
     partnerMode: { type: Type.STRING, enum: ["ygig", "split", "synchro"], description: "Nur bei partner." },
     note: { type: Type.STRING, description: "Optionaler Hinweis fuer das Poster (max. 90 Zeichen), z.B. die Partner-Regel." },
+    tracks: { type: Type.ARRAY, items: trackSchema, description: "NUR bei type 'tracks': die Varianten (genau 2)." },
     exercises: { type: Type.ARRAY, items: exerciseSchema },
   },
   required: ["type", "exercises"],
@@ -539,6 +556,15 @@ export function checkGeneratedPlan(
       problems.push(`Die Summe von 'athletes' in workout1.stations ist ${sum}, muss aber genau ${prefs.participants} sein.`);
     }
   }
+  // Zwei Varianten: muss vorhanden und ausbalanciert sein
+  const trackBlocks = [plan.workout1, plan.workout2]
+    .flatMap((sec: any) => (sec ? getSectionBlocks(sec) : []))
+    .filter((b: any) => b.type === "tracks");
+  if (structure?.id === "dual-track" && trackBlocks.length === 0) {
+    problems.push(`workout1 braucht genau 1 Block vom Typ "tracks" mit 2 Varianten (Gelb 400m lauf-lastig, Blau 200m kraft-lastig).`);
+  }
+  for (const b of trackBlocks) problems.push(...checkTrackBalance(b));
+
   const names = [plan.warmup, plan.workout1, plan.workout2, plan.cooldown]
     .flatMap((sec: any) => (sec ? flattenBlocks(getSectionBlocks(sec)) : []))
     .map((e: Exercise) => e?.name || "");
@@ -839,6 +865,7 @@ ${list}
        partner,
        duration: prefs.duration,
        ergCount: countErgs(inventoryItems),
+       level: prefs.level,
      })}
      - Format, Fokus, Level und Trainingshinweise bestimmen die AUSWAHL der Übungen innerhalb dieses Bauplans.`
     : `STRUKTUR: Frei wählbar passend zum Format. Nutze dafür passende Blocks.`;
@@ -846,7 +873,8 @@ ${list}
   const blockFormatInstruction = `
      BLOCK-FORMAT FÜR workout1 / workout2 (PFLICHT):
      - Liefere die Übungen von workout1 und workout2 AUSSCHLIESSLICH im Feld 'blocks' (das Feld 'exercises' dort weglassen).
-     - Jeder Block: { type, label?, rounds?, workTime?, restTime?, timeCap?, repScheme?, partnerMode?, note?, exercises[] }.
+     - Jeder Block: { type, label?, rounds?, workTime?, restTime?, timeCap?, repScheme?, partnerMode?, note?, tracks?, exercises[] }.
+     - 'tracks', 'trackReps', 'trackWeights' und 'stationColor' NUR bei Blocks vom Typ "tracks" verwenden.
      - Zeiten im Poster-Format mit Backtick: '1\`', '40s\`', '12\`'. 'rounds' nur als Zahl.
      - Schreibe Zeit/Runden NICHT zusätzlich in die Übungsnamen – das Poster zeigt sie aus den Block-Feldern.
      - Briefing, Warmup und Cooldown weiterhin mit 'exercises' (ohne blocks).`;
@@ -1025,9 +1053,20 @@ export const getAlternativeExercise = async (
   originalExercise: Exercise,
   sectionTitle: string,
   prefs: UserPreferences,
-  existingExercises: string[]
+  existingExercises: string[],
+  tracks?: BlockTrack[]
 ): Promise<Exercise> => {
   const invSummary = summarizeInventory(prefs.equipment);
+
+  // Zwei Varianten: Ersatz-Station braucht wieder Reps je Variante mit gleichem Zeitaufwand
+  const tracksInstruction = tracks && tracks.length >= 2
+    ? `
+    ZWEI VARIANTEN (PFLICHT): Die Übung ist eine Station in einem Workout mit parallelen Varianten: ${formatTracksSummary(tracks)}.
+    Bisher an dieser Station: ${formatTrackReps(tracks, originalExercise)}.
+    - Liefere 'trackReps' mit GENAU ${tracks.length} Werten in dieser Reihenfolge (${tracks.map((t) => t.name).join(", ")}), sodass jede Variante an der neuen Station etwa GLEICH LANGE braucht wie bisher.
+    - Bemiss die Mehrarbeit der weniger laufenden Variante nach Tempo und Ermüdung der NEUEN Übung – nicht pauschal verdoppeln.
+    - 'reps' = Wert der ersten Variante.`
+    : "";
 
   const safetyNote = prefs.locationType === 'Outdoor' && (prefs.winterStyle || prefs.skipWeather === false)
     ? "- SICHERHEIT OUTDOOR / KÄLTE: Keine Sleds bei Frost/Glätte, keine Barbell Olympics auf rutschigem Untergrund, sicherer Griff auch mit Handschuhen."
@@ -1052,6 +1091,7 @@ export const getAlternativeExercise = async (
     EQUIPMENT VERFÜGBAR (NUR dieses Inventar nutzen!):
 ${invSummary.formattedText}
     
+    ${tracksInstruction}
     VERBOTENE ÜBUNGEN (bereits im Workout vorhanden):
     ${existingExercises.join(", ") || "Keine"}.
     
@@ -1080,7 +1120,8 @@ ${invSummary.formattedText}
 
     const text = response.text;
     if (!text) throw new Error("No alternative generated");
-    return repairExercise(JSON.parse(text) as Exercise);
+    const alt = repairExercise(JSON.parse(text) as Exercise);
+    return tracks && tracks.length >= 2 ? normalizeTrackExercise(alt, tracks.length) : alt;
   } catch (error) {
     console.error("Fehler beim Tauschen der Übung (Server):", error);
     throw error;

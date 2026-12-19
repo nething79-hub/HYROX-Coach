@@ -33,6 +33,7 @@ import {
 import {
   validatePrefs,
   validateOriginalExercise,
+  validateTracks,
   validateExistingExercises,
   validateZip,
   validateDate,
@@ -217,7 +218,7 @@ async function startServer() {
   ai.post("/alternative-exercise", async (req, res) => {
     try {
       const body = req.body || {};
-      const { originalExercise, sectionTitle, prefs, existingExercises } = body;
+      const { originalExercise, sectionTitle, prefs, existingExercises, tracks } = body;
       if (!originalExercise || !prefs) {
         return res.status(400).json({ error: "Missing parameters" });
       }
@@ -226,6 +227,7 @@ async function startServer() {
       const validPrefs = validatePrefs(prefs);
       const validExisting = validateExistingExercises(existingExercises);
       const validTitle = sanitizeText(sectionTitle, 100);
+      const validTracks = validateTracks(tracks);
 
       // Budget nach erfolgreicher Validierung verbrauchen
       const budget = tryConsumeBudget(1);
@@ -237,7 +239,8 @@ async function startServer() {
         validExercise,
         validTitle,
         validPrefs,
-        validExisting
+        validExisting,
+        validTracks
       );
       res.json({ exercise });
     } catch (error) {

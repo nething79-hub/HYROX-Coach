@@ -32,6 +32,12 @@ export interface Exercise {
   notes?: string;
   coachNotes?: string;
   techniqueCue?: string;
+  /** Nur in tracks-Blocks: Farbe der Station, z.B. "Rot" */
+  stationColor?: string;
+  /** Nur in tracks-Blocks: Reps/Distanz je Variante (gleiche Reihenfolge wie block.tracks) */
+  trackReps?: string[];
+  /** Nur in tracks-Blocks, optional: Gewicht je Variante, falls die Varianten unterschiedlich schwer arbeiten */
+  trackWeights?: string[];
 }
 
 export interface StationInfo {
@@ -54,10 +60,27 @@ export interface StationInfo {
  * - partner:  YGIG / Split / Synchro (partnerMode)
  * - stations: Stationsrotation fuer Gruppen
  * - buyin:    Buy-in / Cash-out (label)
+ * - tracks:   Zwei (oder mehr) gleichwertige Varianten parallel, z.B.
+ *             Gelb = lauf-lastig (400m), Blau = kraft-lastig (200m, mehr Reps).
+ *             Reps je Variante stehen in exercise.trackReps.
  */
-export type BlockType = 'list' | 'interval' | 'amrap' | 'ladder' | 'partner' | 'stations' | 'buyin';
+export type BlockType = 'list' | 'interval' | 'amrap' | 'ladder' | 'partner' | 'stations' | 'buyin' | 'tracks';
 
-export const BLOCK_TYPES: BlockType[] = ['list', 'interval', 'amrap', 'ladder', 'partner', 'stations', 'buyin'];
+export const BLOCK_TYPES: BlockType[] = ['list', 'interval', 'amrap', 'ladder', 'partner', 'stations', 'buyin', 'tracks'];
+
+/** Eine Variante in einem tracks-Block (z.B. Gruppe Gelb). */
+export interface BlockTrack {
+  /** Anzeigename, z.B. "Gelb" */
+  name: string;
+  /** Farbname ("Gelb") oder Hex ("#FACC15") */
+  color?: string;
+  /** Laufdistanz vor jeder Station, z.B. "400m" */
+  run?: string;
+  /** Charakter der Variante, z.B. "Lauf-lastig" / "Kraft-lastig" */
+  profile?: string;
+  /** Geschaetzte Gesamtdauer der Variante, z.B. "~32`" */
+  estimate?: string;
+}
 
 export type PartnerMode = 'ygig' | 'split' | 'synchro';
 
@@ -73,6 +96,7 @@ export interface WorkoutBlock {
   repScheme?: string;   // "21-15-9"
   partnerMode?: PartnerMode;
   note?: string;        // kurzer Hinweis auf dem Poster
+  tracks?: BlockTrack[]; // nur bei type 'tracks'
 }
 
 export interface WorkoutSection {

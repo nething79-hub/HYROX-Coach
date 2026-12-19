@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { WorkoutPlan, WorkoutSection, StationInfo, Coach, Exercise, UserPreferences, Focus } from '../types';
+import { WorkoutPlan, WorkoutSection, WorkoutBlock, BlockTrack, StationInfo, Coach, Exercise, UserPreferences, Focus } from '../types';
 import { getAlternativeExercise, askCoachAI } from '../services/geminiService';
 import { COACH_IMAGES, BRAND_LOGO } from '../utils/constants';
 import { TimerIcon, ActivityIcon, FlameIcon, TrophyIcon, CloudSunIcon, UserIcon, ClipboardIcon, ShareIcon, WhatsAppIcon, RefreshCwIcon, MessageCircleIcon, XIcon, GripVerticalIcon, DumbbellIcon, RefreshIcon, ChevronUpIcon, ChevronDownIcon, CheckCircleIcon, Edit2Icon, PlusIcon, TrashIcon, SaveIcon, InfoIcon, PrinterIcon, MaximizeIcon } from './Icons';
 import { toPng, toBlob } from 'html-to-image';
 import { PosterSectionBlocks, PosterBlockContext, PosterSectionKey } from './poster/blockRenderers';
-import { replaceExerciseInSection, removeExerciseFromSection, appendExerciseToSection, reorderExercisesInSection, estimateSectionWeight, formatSectionLines, hasStructuredBlocks, getSectionBlocks, describeBlockText } from '../utils/blocks';
+import { replaceExerciseInSection, removeExerciseFromSection, appendExerciseToSection, reorderExercisesInSection, estimateSectionWeight, formatSectionLines, hasStructuredBlocks, getSectionBlocks, describeBlockText, getExerciseTracks, replaceBlockInSection } from '../utils/blocks';
+import { resolveTrackColor } from '../utils/tracks';
 
 interface WorkoutDisplayProps {
   plan: WorkoutPlan;
@@ -138,7 +139,30 @@ const EquipmentCard = React.forwardRef<HTMLDivElement, { equipment: string[], cl
 });
 
 // -- COACH VIEW COMPONENTS --
-const RxScaledColumns = ({ ex, large = false }: { ex: Exercise; large?: boolean }) => {
+const RxScaledColumns = ({ ex, large = false, tracks }: { ex: Exercise; large?: boolean; tracks?: BlockTrack[] }) => {
+  // Zwei Varianten: eine Spalte je Variante (Laufdistanz, Reps, Gewicht) statt Rx/Scaled
+  if (tracks && tracks.length > 0) {
+    const label = large ? 'text-xs font-bold uppercase tracking-wider block mb-1' : 'text-[10px] font-black uppercase tracking-wider block mb-1';
+    return (
+      <div
+        className={`grid ${large ? 'gap-4 p-3 bg-black/80 mb-2' : 'gap-3 mt-2 p-2.5 bg-black/50'} rounded border border-gray-800`}
+        style={{ gridTemplateColumns: `repeat(${tracks.length}, minmax(0, 1fr))` }}
+      >
+        {tracks.map((t, i) => (
+          <div key={i} className={`min-w-0 flex flex-col gap-0.5 ${i > 0 ? 'pl-3 border-l border-gray-800' : ''}`}>
+            <span className={label} style={{ color: resolveTrackColor(t.color || t.name) }}>
+              {t.name}{t.run ? ` · ${t.run}` : ''}
+            </span>
+            <span className={`font-bold text-white ${large ? 'text-lg' : 'text-sm'} leading-snug break-words`}>{ex.trackReps?.[i] || '–'}</span>
+            {(ex.trackWeights?.[i] || ex.weight) && (
+              <span className={`text-gray-300 font-mono ${large ? 'text-base' : 'text-xs'} leading-snug break-words`}>{ex.trackWeights?.[i] || ex.weight}</span>
+            )}
+            {t.profile && <span className="text-[10px] text-gray-500 uppercase tracking-wider">{t.profile}</span>}
+          </div>
+        ))}
+      </div>
+    );
+  }
   const rxReps = ex.reps?.trim() || '';
   const rxWeight = ex.weight?.trim() || '';
   const scRepsRaw = ex.repsScaled?.trim() || '';
@@ -356,7 +380,7 @@ const CoachSectionCard = ({
                 </div>
 
                 {/* 2 Spalten: Rx und Scaled (Reps & Gewicht je Spalte untereinander) */}
-                <RxScaledColumns ex={ex} />
+                <RxScaledColumns ex={ex} tracks={getExerciseTracks(section, idx)} />
 
                 {/* Details unter der Übung: Technik, Coach, Ablauf */}
                 {(ex.techniqueCue || ex.coachNotes || ex.notes) && (
@@ -708,6 +732,14 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
      onSectionUpdate(sectionKey, removeExerciseFromSection(section, index));
   };
 
+  // Ganzen Block ersetzen (z.B. Editor fuer Zwei-Varianten-Blocks)
+  const updateBlock = (sectionKey: PosterSectionKey, blockIndex: number, block: WorkoutBlock) => {
+     if (!onSectionUpdate) return;
+     const section = plan[sectionKey] as WorkoutSection | null;
+     if (!section) return;
+     onSectionUpdate(sectionKey, replaceBlockInSection(section, blockIndex, block));
+  };
+
   // Kontext fuer die Block-Renderer (components/poster/blockRenderers.tsx)
   const blockCtx = (sectionKey: PosterSectionKey, tooltipPrefix: string): PosterBlockContext => ({
     sectionKey,
@@ -723,6 +755,7 @@ const AthletePoster = React.forwardRef<HTMLDivElement, {
     onRepUpdate,
     updateExercise,
     removeExercise,
+    updateBlock,
   });
   
   const updateSectionTitle = (sectionKey: keyof WorkoutPlan, val: string) => {
@@ -1220,7 +1253,10 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
         ...prefs,
         trainingNotes: plan.trainingNotes ?? prefs.trainingNotes,
       };
-      const newExercise = await getAlternativeExercise(exercise, section.title, effectiveSwapPrefs, allExercises);
+      // Zwei Varianten: Varianten mitschicken, damit die KI Reps je Variante passend liefert
+      const tracks = getExerciseTracks(section, index);
+      const alt = await getAlternativeExercise(exercise, section.title, effectiveSwapPrefs, allExercises, undefined, tracks);
+      const newExercise: Exercise = tracks && exercise.stationColor ? { ...alt, stationColor: exercise.stationColor } : alt;
       
       const updatedSection = replaceExerciseInSection(section, index, newExercise);
 
@@ -1918,7 +1954,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
                                  {plan.workout1.exercises.map((ex, idx) => (
                                      <div key={idx} className="p-4 bg-black/60 rounded-lg border border-gray-800">
                                          <div className="text-xl font-bold text-white mb-2">{ex.name}</div>
-                                         <RxScaledColumns ex={ex} large />
+                                         <RxScaledColumns ex={ex} large tracks={getExerciseTracks(plan.workout1, idx)} />
                                          {(ex.techniqueCue || ex.coachNotes) && (
                                              <div className="text-sm text-gray-300 space-y-1 pt-1">
                                                  {ex.techniqueCue && <div><span className="text-hyrox-yellow font-bold uppercase text-xs mr-1.5">Technik:</span> {ex.techniqueCue}</div>}
@@ -1942,7 +1978,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
                                      {plan.workout2.exercises.map((ex, idx) => (
                                          <div key={idx} className="p-4 bg-black/60 rounded-lg border border-gray-800">
                                              <div className="text-xl font-bold text-white mb-2">{ex.name}</div>
-                                             <RxScaledColumns ex={ex} large />
+                                             <RxScaledColumns ex={ex} large tracks={getExerciseTracks(plan.workout2, idx)} />
                                              {(ex.techniqueCue || ex.coachNotes) && (
                                                  <div className="text-sm text-gray-300 space-y-1 pt-1">
                                                      {ex.techniqueCue && <div><span className="text-hyrox-yellow font-bold uppercase text-xs mr-1.5">Technik:</span> {ex.techniqueCue}</div>}
