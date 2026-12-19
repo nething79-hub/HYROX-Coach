@@ -175,7 +175,7 @@ export const STRUCTURES: WorkoutStructure[] = [
           1) {"name":"Gelb","color":"Gelb","run":"400m","profile":"Lauf-lastig","estimate":"~XX\`"}
           2) {"name":"Blau","color":"Blau","run":"200m","profile":"Kraft-lastig","estimate":"~XX\`"}
         Vor JEDER Station läuft jede Variante ihre 'run'-Distanz. Laufen NICHT als eigene Übung listen.
-      - Jede Übung im Block = eine Station mit eigener 'stationColor' (Rot, Grün, Weiß, Silber, Lila, Pink, Orange, Türkis – keine doppelt, nicht Gelb/Blau) und 'trackReps' = [Gelb, Blau]. 'reps' = Wert für Gelb.
+      - Jede Übung im Block = eine Station mit 'trackReps' = [Gelb, Blau]. 'reps' = Wert für Gelb.
       - REPS FÜR BLAU NICHT EINFACH VERDOPPELN. Leite sie pro Station aus dem ZEITBUDGET ab:
         * Blau läuft pro Station 200m weniger. Bei Level "${c.level || "Fortgeschrittene"}" sind das ca. ${fmtSec(saved)} (≈ ${pace} s pro 100m). Diese Zeit füllt Blau an der Station mit zusätzlicher Arbeit.
         * Rechne mit dem realistischen Tempo JEDER Übung inkl. kurzer Pausen bei Ermüdung (Richtwerte: KB Swing ~2 s/Wdh, Goblet Squat ~2,5 s, Wallball ~3 s, KB Snatch ~2,5 s, Burpee ~4 s, Lunge ~2,5 s, Carry ~1 s pro 1 m inkl. Absetzen, Sit-up / Russian Twist ~1,5 s).

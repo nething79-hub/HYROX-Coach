@@ -32,8 +32,6 @@ export interface Exercise {
   notes?: string;
   coachNotes?: string;
   techniqueCue?: string;
-  /** Nur in tracks-Blocks: Farbe der Station, z.B. "Rot" */
-  stationColor?: string;
   /** Nur in tracks-Blocks: Reps/Distanz je Variante (gleiche Reihenfolge wie block.tracks) */
   trackReps?: string[];
   /** Nur in tracks-Blocks, optional: Gewicht je Variante, falls die Varianten unterschiedlich schwer arbeiten */

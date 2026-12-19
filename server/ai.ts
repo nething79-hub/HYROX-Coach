@@ -44,7 +44,6 @@ const exerciseSchema: Schema = {
     notes: { type: Type.STRING, description: "Interne Hinweise. Werden auf dem Athleten-Poster AUSGEBLENDET." },
     coachNotes: { type: Type.STRING, description: "Spezifische Anweisungen für den Coach." },
     techniqueCue: { type: Type.STRING, description: "Kurzer Technik-Tipp (1-2 Sätze) für saubere Ausführung." },
-    stationColor: { type: Type.STRING, description: "NUR in Blocks vom Typ 'tracks': Farbe der Station (Rot, Grün, Weiß, Silber, Lila, Pink, Orange, Türkis)." },
     trackReps: { type: Type.ARRAY, items: { type: Type.STRING }, description: "NUR in Blocks vom Typ 'tracks': Reps/Distanz je Variante in der Reihenfolge von block.tracks, z.B. ['20x','34x']. Pro Station eigener, aus dem Zeitbudget abgeleiteter Wert." },
     trackWeights: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Optional, NUR in Blocks vom Typ 'tracks': Gewicht je Variante, wenn eine Variante schwerer arbeiten soll, z.B. ['12 | 20 kg','16 | 24 kg']." },
   },
@@ -874,7 +873,7 @@ ${list}
      BLOCK-FORMAT FÜR workout1 / workout2 (PFLICHT):
      - Liefere die Übungen von workout1 und workout2 AUSSCHLIESSLICH im Feld 'blocks' (das Feld 'exercises' dort weglassen).
      - Jeder Block: { type, label?, rounds?, workTime?, restTime?, timeCap?, repScheme?, partnerMode?, note?, tracks?, exercises[] }.
-     - 'tracks', 'trackReps', 'trackWeights' und 'stationColor' NUR bei Blocks vom Typ "tracks" verwenden.
+     - 'tracks', 'trackReps' und 'trackWeights' NUR bei Blocks vom Typ "tracks" verwenden.
      - Zeiten im Poster-Format mit Backtick: '1\`', '40s\`', '12\`'. 'rounds' nur als Zahl.
      - Schreibe Zeit/Runden NICHT zusätzlich in die Übungsnamen – das Poster zeigt sie aus den Block-Feldern.
      - Briefing, Warmup und Cooldown weiterhin mit 'exercises' (ohne blocks).`;

@@ -1255,8 +1255,7 @@ export const WorkoutDisplay: React.FC<WorkoutDisplayProps> = ({ plan, onPlanUpda
       };
       // Zwei Varianten: Varianten mitschicken, damit die KI Reps je Variante passend liefert
       const tracks = getExerciseTracks(section, index);
-      const alt = await getAlternativeExercise(exercise, section.title, effectiveSwapPrefs, allExercises, undefined, tracks);
-      const newExercise: Exercise = tracks && exercise.stationColor ? { ...alt, stationColor: exercise.stationColor } : alt;
+      const newExercise = await getAlternativeExercise(exercise, section.title, effectiveSwapPrefs, allExercises, undefined, tracks);
       
       const updatedSection = replaceExerciseInSection(section, index, newExercise);
 

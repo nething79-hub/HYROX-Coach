@@ -155,7 +155,6 @@ export function validateOriginalExercise(input: any): Exercise {
     ...(Array.isArray(obj.trackReps)
       ? { trackReps: obj.trackReps.slice(0, 4).map((r: unknown) => sanitizeText(r, 30)) }
       : {}),
-    ...(obj.stationColor ? { stationColor: sanitizeText(obj.stationColor, 20) } : {}),
   };
 }
 
