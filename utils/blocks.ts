@@ -344,7 +344,7 @@ export const estimateBlockWeight = (block: WorkoutBlock): number => {
   if (d.ladder.length > 0) weight += 1;
   if (block.type === 'amrap' || block.type === 'buyin') weight += 0.5; // Rahmen
   if (block.note) weight += 0.5;
-  if (block.type === 'tracks') weight += 1.5; // Tabellenkopf + Lauf-Hinweis
+  if (block.type === 'tracks') weight += 1; // Tabellenkopf
   return weight;
 };
 

@@ -314,7 +314,6 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
   const inputBase = 'bg-transparent border-b border-gray-700 focus:border-white outline-none min-w-0';
   const input = `${inputBase} w-full`;
   const headCls = `uppercase tracking-widest font-bold leading-none text-[10px]`;
-  const estimates = tracks.filter((t) => t.profile || t.estimate);
 
   return (
     <div className="mt-1 min-w-0">
@@ -411,15 +410,7 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
             <PlusIcon className="w-3 h-3" /> Station
           </button>
         </div>
-      ) : (
-        tracks.some((t) => t.run) && (
-          <p className={`text-white/60 mt-1 pl-1 ml-1 break-words ${styles.weightFontSize}`}>
-            Vor jeder Station laufen
-            {estimates.length > 0 &&
-              ` · ${estimates.map((t) => [t.name, t.profile, t.estimate].filter(Boolean).join(' ')).join(' · ')}`}
-          </p>
-        )
-      )}
+      ) : null}
     </div>
   );
 };
