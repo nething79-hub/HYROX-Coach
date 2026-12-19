@@ -23,9 +23,6 @@ export const TRACK_COLORS: Record<string, string> = {
   Türkis: '#2DD4BF',
 };
 
-/** Farben fuer Stationen (ohne die typischen Gruppenfarben Gelb/Blau). */
-export const STATION_COLOR_NAMES = ['Rot', 'Grün', 'Weiß', 'Silber', 'Lila', 'Pink', 'Orange', 'Türkis'];
-
 /** Farbname ("Rot", "rot", "gruen") oder Hex -> Hex. Unbekannt -> Grau. */
 export const resolveTrackColor = (c?: string): string => {
   if (!c) return '#6B7280';
@@ -88,16 +85,13 @@ export const normalizeTrackExercise = (ex: Exercise, count: number): Exercise =>
   if (weights.some(Boolean)) next.trackWeights = weights;
   else delete next.trackWeights;
 
-  const color = str(ex.stationColor, 20);
-  if (color) next.stationColor = color;
-  else delete next.stationColor;
   return next;
 };
 
 /** Entfernt Varianten-Felder aus Uebungen, die nicht (mehr) in einem tracks-Block stehen. */
 export const stripTrackFields = (ex: Exercise): Exercise => {
-  if (!ex.trackReps && !ex.trackWeights && !ex.stationColor) return ex;
-  const { trackReps, trackWeights, stationColor, ...rest } = ex;
+  if (!ex.trackReps && !ex.trackWeights) return ex;
+  const { trackReps, trackWeights, ...rest } = ex;
   return rest;
 };
 

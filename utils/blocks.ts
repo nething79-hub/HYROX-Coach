@@ -363,9 +363,8 @@ export const formatSectionLines = (section: WorkoutSection | null | undefined): 
     if (block.note) lines.push(block.note);
     if (block.type === 'tracks' && block.tracks?.length) {
       for (const e of block.exercises) {
-        const color = e.stationColor ? `[${e.stationColor}] ` : '';
         const weight = e.weight && !e.trackWeights?.some(Boolean) ? ` (${e.weight})` : '';
-        lines.push(`- ${color}${e.name}: ${formatTrackReps(block.tracks, e)}${weight}`);
+        lines.push(`- ${e.name}: ${formatTrackReps(block.tracks, e)}${weight}`);
       }
       continue;
     }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { BlockType, Exercise, WorkoutBlock, WorkoutPlan, WorkoutSection } from '../../types';
 import { describeBlock, getBlockOffsets, getSectionBlocks } from '../../utils/blocks';
-import { STATION_COLOR_NAMES, TRACK_COLORS, resolveTrackColor } from '../../utils/tracks';
+import { TRACK_COLORS, resolveTrackColor } from '../../utils/tracks';
 import { adjustRepsString, getWeightToDisplay } from '../../utils/exerciseFormat';
 import { ChevronUpIcon, ChevronDownIcon, InfoIcon, PlusIcon, RefreshCwIcon, TrashIcon } from '../Icons';
 
@@ -273,7 +273,7 @@ export const BuyInBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx })
 
 /**
  * Zwei Varianten (tracks): Stations-Tabelle mit einer Spalte je Variante.
- * Kopf: Variantenname (farbig) + Laufdistanz. Zeilen: Stationsfarbe, Uebung, Reps je Variante, Gewicht.
+ * Kopf: Variantenname (farbig) + Laufdistanz. Zeilen: Uebung, Reps je Variante, Gewicht.
  * Im Editiermodus sind Varianten, Stationen und Reps direkt bearbeitbar.
  */
 export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, blockIndex, ctx }) => {
@@ -283,8 +283,8 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
   const canEdit = isEditing && Boolean(ctx.updateBlock);
 
   const cols = canEdit
-    ? `58px minmax(0,1fr) repeat(${tracks.length}, 52px) 70px 22px`
-    : `10px minmax(0,1fr) repeat(${tracks.length}, minmax(38px, auto))${perTrackWeights ? '' : ' auto'}`;
+    ? `minmax(0,1fr) repeat(${tracks.length}, 52px) 70px 22px`
+    : `minmax(0,1fr) repeat(${tracks.length}, minmax(38px, auto))${perTrackWeights ? '' : ' auto'}`;
 
   const emit = (next: WorkoutBlock) => ctx.updateBlock && ctx.updateBlock(sectionKey, blockIndex, next);
   const setTrack = (ti: number, field: 'name' | 'run' | 'profile' | 'estimate', val: string) =>
@@ -305,11 +305,9 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
     setEx(j, ti === 0 ? { trackReps: reps, reps: val } : { trackReps: reps });
   };
   const addStation = () => {
-    const used = new Set(block.exercises.map((e) => e.stationColor));
-    const color = STATION_COLOR_NAMES.find((c) => !used.has(c)) || 'Rot';
     emit({
       ...block,
-      exercises: [...block.exercises, { name: 'Neue Station', reps: '', trackReps: tracks.map(() => ''), weight: '', stationColor: color }],
+      exercises: [...block.exercises, { name: 'Neue Station', reps: '', trackReps: tracks.map(() => ''), weight: '' }],
     });
   };
 
@@ -325,7 +323,6 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
 
       {/* Kopfzeile: je Variante Name + Laufdistanz */}
       <div className="grid items-end gap-x-2 pb-1 mb-1 mt-1 border-b border-white/20 pl-1 ml-1" style={{ gridTemplateColumns: cols }}>
-        <span />
         <span className={`${headCls} text-gray-400`}>Station</span>
         {tracks.map((t, ti) => (
           <div key={ti} className="text-right min-w-0">
@@ -354,21 +351,6 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
           const weight = getWeightToDisplay(ex.weight, ex.weightScaled, isRx);
           return (
             <li key={flat} className="group/item grid items-baseline gap-x-2" style={{ gridTemplateColumns: cols }}>
-              {canEdit ? (
-                <select
-                  value={ex.stationColor || ''}
-                  onChange={(e) => setEx(j, { stationColor: e.target.value })}
-                  aria-label="Stationsfarbe"
-                  className="bg-black border border-gray-700 rounded text-[11px] text-white py-0.5 min-w-0"
-                  style={{ borderLeft: `4px solid ${resolveTrackColor(ex.stationColor)}` }}
-                >
-                  <option value="">–</option>
-                  {Object.keys(TRACK_COLORS).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              ) : (
-                <span className="inline-block w-2.5 h-2.5 rounded-full border border-white/30 self-center" style={{ backgroundColor: ex.stationColor ? resolveTrackColor(ex.stationColor) : 'transparent' }} />
-              )}
-
               {canEdit ? (
                 <input value={ex.name} onChange={(e) => setEx(j, { name: e.target.value })} aria-label="Übung" className={`${input} ${styles.nameStyle}`} />
               ) : (
