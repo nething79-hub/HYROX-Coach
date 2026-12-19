@@ -321,8 +321,7 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
 
   return (
     <div className="mt-1 min-w-0">
-      <BlockHeader block={block} ctx={ctx} />
-      <BlockNote block={block} ctx={ctx} />
+      {/* Kein Block-Titel / keine Notiz: der Abschnittstitel reicht, Ablauf steht im Coach Cockpit */}
 
       {/* Kopfzeile: je Variante Name + Laufdistanz */}
       <div className="grid items-baseline gap-x-3 mt-1 pl-1 ml-1" style={{ gridTemplateColumns: cols, rowGap }}>
