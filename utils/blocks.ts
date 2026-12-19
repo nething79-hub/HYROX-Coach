@@ -338,13 +338,14 @@ export const describeBlockText = (block: WorkoutBlock): string => {
  * Ein schlichter list-Block ohne Kopfzeile zaehlt wie bisher nur seine Uebungen.
  */
 export const estimateBlockWeight = (block: WorkoutBlock): number => {
+  // tracks: nur Tabellenkopf + Zeilen (Titel/Notiz werden auf dem Poster nicht gezeigt)
+  if (block.type === 'tracks') return block.exercises.length + 1;
   const d = describeBlock(block);
   let weight = block.exercises.length;
   if (d.title || d.chips.length > 0) weight += 1;
   if (d.ladder.length > 0) weight += 1;
   if (block.type === 'amrap' || block.type === 'buyin') weight += 0.5; // Rahmen
   if (block.note) weight += 0.5;
-  if (block.type === 'tracks') weight += 1; // Tabellenkopf
   return weight;
 };
 
