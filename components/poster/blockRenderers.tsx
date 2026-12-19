@@ -284,7 +284,11 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
 
   const cols = canEdit
     ? `minmax(0,1fr) repeat(${tracks.length}, 52px) 70px 22px`
-    : `minmax(0,1fr) repeat(${tracks.length}, minmax(38px, auto))${perTrackWeights ? '' : ' auto'}`;
+    : `minmax(0,1fr) repeat(${tracks.length}, auto)${perTrackWeights ? '' : ' auto'}`;
+  // Ein gemeinsames Raster fuer Kopf + alle Zeilen, damit die Spalten in jeder Zeile gleich breit sind.
+  // Zeilenabstand aus der Dichte-Klasse (space-y-N) ableiten: N * 0.25rem.
+  const spaceMatch = styles.listSpacing.match(/space-y-([\d.]+)/);
+  const rowGap = `${spaceMatch ? parseFloat(spaceMatch[1]) * 0.25 : 0.25}rem`;
 
   const emit = (next: WorkoutBlock) => ctx.updateBlock && ctx.updateBlock(sectionKey, blockIndex, next);
   const setTrack = (ti: number, field: 'name' | 'run' | 'profile' | 'estimate', val: string) =>
@@ -321,10 +325,10 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
       <BlockNote block={block} ctx={ctx} />
 
       {/* Kopfzeile: je Variante Name + Laufdistanz */}
-      <div className="grid items-end gap-x-2 pb-1 mb-1 mt-1 border-b border-white/20 pl-1 ml-1" style={{ gridTemplateColumns: cols }}>
-        <span className={`${headCls} text-gray-400`}>Station</span>
+      <div className="grid items-baseline gap-x-3 mt-1 pl-1 ml-1" style={{ gridTemplateColumns: cols, rowGap }}>
+        <span className={`${headCls} text-gray-400 self-end`}>Station</span>
         {tracks.map((t, ti) => (
-          <div key={ti} className="text-right min-w-0">
+          <div key={ti} className="text-right min-w-0 self-end">
             {canEdit ? (
               <div className="flex flex-col gap-0.5">
                 <input value={t.name} onChange={(e) => setTrack(ti, 'name', e.target.value)} aria-label="Name der Variante" className={`${input} ${headCls} text-right`} style={{ color: resolveTrackColor(t.color || t.name) }} />
@@ -338,18 +342,19 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
             )}
           </div>
         ))}
-        {(canEdit || !perTrackWeights) && <span className={`${headCls} text-gray-400 text-right`}>{canEdit ? 'F | M kg' : 'kg'}</span>}
+        {(canEdit || !perTrackWeights) && <span className={`${headCls} text-gray-400 text-right self-end`}>{canEdit ? 'F | M kg' : 'kg'}</span>}
         {canEdit && <span />}
-      </div>
+        {/* Trennlinie ueber die volle Breite */}
+        <div className="border-b border-white/20" style={{ gridColumn: '1 / -1' }} />
 
       {/* Stationen */}
-      <ul className={`${styles.listSpacing} pl-1 ml-1 list-none`}>
+      <ul className="contents list-none">
         {block.exercises.map((ex, j) => {
           const flat = offset + j;
           const isSwapping = swapping === `${sectionKey}-${flat}`;
           const weight = getWeightToDisplay(ex.weight, ex.weightScaled, isRx);
           return (
-            <li key={flat} className="group/item grid items-baseline gap-x-2" style={{ gridTemplateColumns: cols }}>
+            <li key={flat} className="group/item contents">
               {canEdit ? (
                 <input value={ex.name} onChange={(e) => setEx(j, { name: e.target.value })} aria-label="Übung" className={`${input} ${styles.nameStyle}`} />
               ) : (
@@ -396,6 +401,7 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
           );
         })}
       </ul>
+      </div>
 
       {canEdit ? (
         <div className="mt-2 space-y-1.5 pl-1 ml-1">
