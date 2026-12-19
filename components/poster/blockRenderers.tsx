@@ -273,18 +273,18 @@ export const BuyInBlock: React.FC<BlockRendererProps> = ({ block, offset, ctx })
 
 /**
  * Zwei Varianten (tracks): Stations-Tabelle mit einer Spalte je Variante.
- * Kopf: Variantenname (farbig) + Laufdistanz. Zeilen: Uebung, Reps je Variante, Gewicht.
+ * Kopf: Variantenname (farbig) + Laufdistanz. Zeilen: Uebung, Reps je Variante.
+ * Gewichte stehen nur im Coach Cockpit (und im Editor), nicht auf der Athlete Card.
  * Im Editiermodus sind Varianten, Stationen und Reps direkt bearbeitbar.
  */
 export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, blockIndex, ctx }) => {
   const tracks = block.tracks || [];
   const { styles, isEditing, isRx, onSwap, swapping, sectionKey } = ctx;
-  const perTrackWeights = block.exercises.some((e) => e.trackWeights?.some(Boolean));
   const canEdit = isEditing && Boolean(ctx.updateBlock);
 
   const cols = canEdit
     ? `minmax(0,1fr) repeat(${tracks.length}, 52px) 70px 22px`
-    : `minmax(0,1fr) repeat(${tracks.length}, auto)${perTrackWeights ? '' : ' auto'}`;
+    : `minmax(0,1fr) repeat(${tracks.length}, auto)`; // Athlete Card: ohne Gewichtsspalte
   // Ein gemeinsames Raster fuer Kopf + alle Zeilen, damit die Spalten in jeder Zeile gleich breit sind.
   // Zeilenabstand aus der Dichte-Klasse (space-y-N) ableiten: N * 0.25rem.
   const spaceMatch = styles.listSpacing.match(/space-y-([\d.]+)/);
@@ -342,7 +342,7 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
             )}
           </div>
         ))}
-        {(canEdit || !perTrackWeights) && <span className={`${headCls} text-gray-400 text-right self-end`}>{canEdit ? 'F | M kg' : 'kg'}</span>}
+        {canEdit && <span className={`${headCls} text-gray-400 text-right self-end`}>F | M kg</span>}
         {canEdit && <span />}
         {/* Trennlinie ueber die volle Breite */}
         <div className="border-b border-white/20" style={{ gridColumn: '1 / -1' }} />
@@ -352,7 +352,6 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
         {block.exercises.map((ex, j) => {
           const flat = offset + j;
           const isSwapping = swapping === `${sectionKey}-${flat}`;
-          const weight = getWeightToDisplay(ex.weight, ex.weightScaled, isRx);
           return (
             <li key={flat} className="group/item contents">
               {canEdit ? (
@@ -379,17 +378,12 @@ export const TracksBlock: React.FC<BlockRendererProps> = ({ block, offset, block
                 ) : (
                   <span key={ti} className={`${styles.repsStyle} whitespace-nowrap leading-tight`}>
                     {ex.trackReps?.[ti] || '–'}
-                    {perTrackWeights && ex.trackWeights?.[ti] && (
-                      <span className={`block font-mono text-gray-400 ${styles.weightFontSize}`}>{ex.trackWeights[ti]}</span>
-                    )}
                   </span>
                 )
               )}
 
               {canEdit ? (
                 <input value={ex.weight || ''} onChange={(e) => setEx(j, { weight: e.target.value })} placeholder="12 | 20 kg" aria-label="Gewicht" className={`${input} text-[11px] text-gray-300 text-right`} />
-              ) : !perTrackWeights ? (
-                <span className={`font-mono text-gray-400 text-right whitespace-nowrap ${styles.weightFontSize}`}>{weight || ''}</span>
               ) : null}
 
               {canEdit && (
