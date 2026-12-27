@@ -44,6 +44,56 @@ const MODES: { id: ImageImportMode; title: string; text: string }[] = [
   { id: 'exact', title: '1:1 übernehmen', text: 'Genau wie auf dem Bild' },
 ];
 
+/** Zeitbasierte Anzeige (die KI meldet keinen echten Fortschritt), wie beim normalen Generieren. */
+const STEP_SECONDS = 10;
+const SLOW_AFTER_SECONDS = 60;
+
+const ImportProgress: React.FC<{ mode: ImageImportMode; outdoor: boolean }> = ({ mode, outdoor }) => {
+  const [elapsed, setElapsed] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    boxRef.current?.scrollIntoView({ block: 'nearest' });
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500);
+    return () => clearInterval(timer);
+  }, []);
+
+  const steps = [
+    outdoor ? 'Bild hochladen & Wetter abrufen...' : 'Bild hochladen...',
+    'Übungen, Runden & Gewichte lesen...',
+    mode === 'adapt' ? 'Mit eurem Inventar abgleichen...' : 'Ins Poster-Format übertragen...',
+    'Coach-Hinweise schreiben...',
+  ];
+  const current = Math.min(steps.length - 1, Math.floor(elapsed / STEP_SECONDS));
+
+  return (
+    <div ref={boxRef} className="flex items-center gap-4 bg-black/50 border border-gray-700 rounded-lg p-4">
+      <div className="relative w-16 h-16 flex-shrink-0" aria-hidden="true">
+        <div className="absolute inset-0 border-4 border-gray-800 rounded-full"></div>
+        <div className="absolute inset-0 border-4 border-hyrox-yellow rounded-full animate-spin border-t-transparent"></div>
+        <div className="absolute inset-0 flex items-center justify-center font-mono font-bold text-hyrox-yellow text-sm">{elapsed}s</div>
+      </div>
+      <div className="min-w-0">
+        <p role="status" className="text-sm font-bold text-white">{steps[current]}</p>
+        <p className="text-xs text-gray-400 mt-1">
+          {elapsed < SLOW_AFTER_SECONDS
+            ? 'Das kann bis zu einer Minute dauern.'
+            : 'Dauert länger als üblich, läuft aber noch. Du kannst jederzeit abbrechen.'}
+        </p>
+        <div className="flex gap-1.5 mt-2.5" aria-hidden="true">
+          {steps.map((step, i) => (
+            <span
+              key={step}
+              className={`h-1.5 w-8 rounded-full ${i < current ? 'bg-hyrox-yellow' : i === current ? 'bg-hyrox-yellow animate-pulse' : 'bg-gray-700'}`}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Das Bild liegt nur im State dieses Dialogs. Es landet weder im
  * localStorage noch in der History und ist mit dem Schliessen weg.
@@ -132,8 +182,9 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({ prefs, onClo
         />
 
         {image ? (
-          <div className="relative bg-black rounded-lg border border-gray-700 flex justify-center">
-            <img src={image} alt="Ausgewähltes Workout" className="max-h-72 object-contain rounded-lg" />
+          <div className="relative bg-black rounded-lg border border-gray-700 flex justify-center overflow-hidden">
+            <img src={image} alt="Ausgewähltes Workout" className={`max-h-72 object-contain rounded-lg transition-opacity ${busy ? 'opacity-60' : ''}`} />
+            {busy && <div className="image-scan-line" aria-hidden="true" />}
             {!busy && (
               <button
                 type="button"
@@ -163,25 +214,30 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({ prefs, onClo
           </button>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          {MODES.map(m => (
-            <button
-              key={m.id}
-              type="button"
-              disabled={busy}
-              aria-pressed={mode === m.id}
-              onClick={() => setMode(m.id)}
-              className={`p-3 rounded-lg border text-left transition-colors ${mode === m.id ? 'border-hyrox-yellow bg-hyrox-yellow/15' : 'border-gray-700 bg-black/50 hover:border-gray-500'}`}
-            >
-              <span className={`block text-xs font-bold uppercase tracking-wider ${mode === m.id ? 'text-hyrox-yellow' : 'text-white'}`}>{m.title}</span>
-              <span className="block text-xs text-gray-400 mt-1">{m.text}</span>
-            </button>
-          ))}
-        </div>
+        {busy ? (
+          <ImportProgress mode={mode} outdoor={prefs.locationType === 'Outdoor'} />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {MODES.map(m => (
+                <button
+                  key={m.id}
+                  type="button"
+                      aria-pressed={mode === m.id}
+                  onClick={() => setMode(m.id)}
+                  className={`p-3 rounded-lg border text-left transition-colors ${mode === m.id ? 'border-hyrox-yellow bg-hyrox-yellow/15' : 'border-gray-700 bg-black/50 hover:border-gray-500'}`}
+                >
+                  <span className={`block text-xs font-bold uppercase tracking-wider ${mode === m.id ? 'text-hyrox-yellow' : 'text-white'}`}>{m.title}</span>
+                  <span className="block text-xs text-gray-400 mt-1">{m.text}</span>
+                </button>
+              ))}
+            </div>
 
-        <p className="text-xs text-gray-400">
-          Coach, Level, Ort, Teilnehmer und Trainingshinweise kommen aus dem Planer. Das Bild geht nur zum Auslesen an Google Gemini und wird in der App nicht gespeichert.
-        </p>
+            <p className="text-xs text-gray-400">
+              Coach, Level, Ort, Teilnehmer und Trainingshinweise kommen aus dem Planer. Das Bild geht nur zum Auslesen an Google Gemini und wird in der App nicht gespeichert.
+            </p>
+          </>
+        )}
 
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
 
@@ -199,7 +255,7 @@ export const ImageImportModal: React.FC<ImageImportModalProps> = ({ prefs, onClo
             disabled={!image || busy}
             className="flex-1 py-3 bg-hyrox-yellow text-black rounded hover:bg-yellow-300 font-bold uppercase text-xs tracking-wider disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {busy ? 'Lese Workout…' : 'Erstellen'}
+            {busy ? 'Wird gelesen…' : 'Erstellen'}
           </button>
         </div>
       </div>
