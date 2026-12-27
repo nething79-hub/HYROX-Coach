@@ -155,7 +155,7 @@ export const formatCapacity = (items: InventoryItem[], participants: number, par
 
 /** Geraete, die oft "erfunden" werden: Erkennung in Uebungsnamen -> noetiger Inventar-Begriff. */
 const EQUIPMENT_RULES: { label: string; inExercise: RegExp; inInventory: RegExp }[] = [
-  { label: "SkiErg", inExercise: /\bski\s?-?erg\b|\bski\b/i, inInventory: /ski/i },
+  { label: "SkiErg", inExercise: /\bski\s?-?erg\b|\bski\b/i, inInventory: /ski(?!ll)/i },
   { label: "Rower", inExercise: /\brow(er|ing| erg)?\b(?!\s*\()/i, inInventory: /rower|row\s?erg|rudern/i },
   { label: "Bike", inExercise: /\b(bike|cycling|assault|echo)\b/i, inInventory: /bike|cycling|assault|echo/i },
   { label: "Sled", inExercise: /\bsled\b|schlitten/i, inInventory: /sled|schlitten/i },
@@ -191,7 +191,7 @@ export const findPhantomEquipment = (exerciseNames: string[], equipment: string)
 const SCARCE_RULES: { label: string; inExercise: RegExp; inInventory: RegExp }[] = [
   { label: "Sled Push", inExercise: /sled push|schlitten schieben/i, inInventory: /sled push/i },
   { label: "Sled Pull", inExercise: /sled pull|schlitten ziehen/i, inInventory: /sled pull/i },
-  { label: "SkiErg", inExercise: /ski\s?-?erg|\bski\b/i, inInventory: /ski/i },
+  { label: "SkiErg", inExercise: /ski\s?-?erg|\bski\b/i, inInventory: /ski(?!ll)/i },
   { label: "Rower", inExercise: /\brow(er|ing| erg)?\b/i, inInventory: /rower|row\s?erg/i },
   { label: "Bike", inExercise: /\b(bike|cycling)\b/i, inInventory: /bike|cycling/i },
   { label: "Skillmill", inExercise: /skillmill|skill mill/i, inInventory: /skillmill/i },

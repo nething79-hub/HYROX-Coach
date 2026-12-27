@@ -9,6 +9,7 @@ import {
   generateTrainingPlan,
   getRealWeatherForecast,
 } from "./server/ai";
+import { registerImageImport } from "./server/imageImport";
 import {
   ACCESS_CODE,
   CLIENT_HEADER,
@@ -321,6 +322,10 @@ async function startServer() {
       fail(res, error, "weather-forecast");
     }
   });
+
+  // Workout aus Bild: eigenes Body-Limit, MUSS vor app.use("/api", ai) stehen,
+  // sonst greift dort das 512kb-Limit.
+  registerImageImport(app);
 
   // Interner Status (nur mit Zugangscode / Session einsehbar)
   app.get("/api/usage", requireClientHeader, requireAccessCode, (req, res) => {

@@ -181,6 +181,24 @@ export const generateWorkoutPlan = async (
   }
 };
 
+export type ImageImportMode = "adapt" | "exact";
+
+/** Das Bild wird nur gesendet, nie lokal gespeichert. imageBase64 = JPEG ohne data:-Praefix. */
+export const generateWorkoutFromImage = async (
+  imageBase64: string,
+  prefs: UserPreferences,
+  mode: ImageImportMode,
+  signal?: AbortSignal
+): Promise<WorkoutPlan> => {
+  const data = await apiFetch<{ plan?: WorkoutPlan }>(
+    "/api/workout-from-image",
+    { image: imageBase64, prefs, mode },
+    signal
+  );
+  if (!data.plan) throw new Error("Kein Workout in der Server-Antwort enthalten.");
+  return data.plan;
+};
+
 export const getAlternativeExercise = async (
   originalExercise: Exercise,
   sectionTitle: string,
