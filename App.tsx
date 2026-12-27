@@ -3,10 +3,11 @@ import { FitnessLevel, Duration, Focus, UserPreferences, WorkoutPlan, Coach, Loc
 import { generateWorkoutPlan, getRealWeatherForecast, generateTrainingPlan, fetchSession, setUnauthorizedHandler, logout } from './services/geminiService';
 import { WorkoutDisplay } from './components/WorkoutDisplay';
 import { AccessGate } from './components/AccessGate';
+import { ImageImportModal } from './components/ImageImportModal';
 import { TrainingPlanDisplay } from './components/TrainingPlanDisplay';
 import { COACH_IMAGES, DEFAULT_EQUIPMENT } from './utils/constants';
 import { STRUCTURE_OPTIONS, AUTO_STRUCTURE, isSelectableStructure } from './utils/structureCatalog';
-import { DumbbellIcon, RefreshIcon, MapPinIcon, TimerIcon, UserIcon, ClipboardIcon, ActivityIcon, Edit2Icon, CalendarIcon, FlameIcon, CheckCircleIcon, PlusIcon, InfoIcon, XIcon, TrashIcon } from './components/Icons';
+import { DumbbellIcon, RefreshIcon, MapPinIcon, TimerIcon, UserIcon, ClipboardIcon, ActivityIcon, Edit2Icon, CalendarIcon, FlameIcon, CheckCircleIcon, PlusIcon, InfoIcon, XIcon, TrashIcon, UploadCloudIcon } from './components/Icons';
 
 const PREFS_STORAGE_KEY = 'hca_prefs_v1';
 const WORKOUT_HISTORY_KEY = 'hyrox_workout_history';
@@ -89,6 +90,7 @@ function App() {
 
   // States for Manual Setup Modal
   const [showManualModal, setShowManualModal] = useState(false);
+  const [showImageImport, setShowImageImport] = useState(false);
   const [manualConfig, setManualConfig] = useState<{ date: string; time: string; coach: Coach }>({
     date: initialNow.date,
     time: initialNow.time,
@@ -435,6 +437,30 @@ function App() {
     }
   };
 
+  // Fuer den Bild-Import: heute nicht verfuegbare Geraete ausblenden (wie bei handleGenerate)
+  const getImageImportPrefs = (): UserPreferences => {
+    const available = prefs.equipment
+      .split(',')
+      .map((s) => s.trim())
+      .filter((item) => item && !unavailableEquipment.includes(item))
+      .join(', ');
+    return { ...prefs, equipment: available || prefs.equipment };
+  };
+
+  // Workout wurde aus einem Bild ausgelesen (das Bild selbst wird nicht gespeichert)
+  const handleImageImported = (importedPlan: WorkoutPlan) => {
+    const planWithMeta: WorkoutPlan = {
+      ...importedPlan,
+      id: Date.now().toString(),
+      createdAt: Date.now(),
+    };
+    setShowImageImport(false);
+    setError(null);
+    setCancelNotice(null);
+    setPlan(planWithMeta);
+    saveToHistory(planWithMeta);
+  };
+
   const handleGenerateTrainingPlan = async () => {
     if (loading) return; // Doppelklick-Schutz
     lastActionRef.current = () => handleGenerateTrainingPlan();
@@ -686,6 +712,15 @@ function App() {
 
       <main className="container mx-auto px-4 py-8 md:py-12 flex-grow">
         
+        {/* WORKOUT AUS BILD */}
+        {showImageImport && (
+          <ImageImportModal
+            prefs={getImageImportPrefs()}
+            onClose={() => setShowImageImport(false)}
+            onImported={handleImageImported}
+          />
+        )}
+
         {/* MANUAL SETUP MODAL */}
         {showManualModal && (
             <div 
@@ -1442,6 +1477,16 @@ function App() {
                   >
                     <FlameIcon className="w-8 h-8" />
                     Workout Generieren
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowImageImport(true)}
+                    disabled={loading}
+                    className="w-full py-3.5 min-h-[44px] bg-black/50 border border-gray-700 hover:border-hyrox-yellow text-white rounded-xl font-bold uppercase text-sm tracking-wider transition-colors flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-hyrox-yellow focus-visible:outline-none"
+                  >
+                    <UploadCloudIcon className="w-5 h-5 text-hyrox-yellow" />
+                    Workout aus Bild erstellen
                   </button>
 
                   <div className="flex justify-center">

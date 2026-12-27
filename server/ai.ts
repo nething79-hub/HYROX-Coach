@@ -22,9 +22,9 @@ if (!API_KEY) {
   );
 }
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+export const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
-const ai = new GoogleGenAI({
+export const ai = new GoogleGenAI({
   apiKey: API_KEY,
   httpOptions: {
     headers: {
@@ -142,7 +142,7 @@ const weatherSchema: Schema = {
   required: ["location", "temperature", "condition", "adjustmentsApplied"],
 };
 
-const planSchema: Schema = {
+export const planSchema: Schema = {
   type: Type.OBJECT,
   properties: {
     title: { type: Type.STRING, description: "Kurzer, prägnanter Workout-Haupttitel (MAXIMAL 35 Zeichen)." },
@@ -476,7 +476,7 @@ export function repairWorkoutPlan(plan: WorkoutPlan): WorkoutPlan {
 /**
  * Validiert die Mindestanforderungen an einen geparsten WorkoutPlan.
  */
-function isValidWorkoutPlan(plan: any): plan is WorkoutPlan {
+export function isValidWorkoutPlan(plan: any): plan is WorkoutPlan {
   return (
     plan &&
     typeof plan === "object" &&
