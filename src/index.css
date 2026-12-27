@@ -29,6 +29,22 @@ body {
   background: #facc15;
 }
 
+/* Bild-Import: Scan-Linie laeuft ueber das Bild, waehrend es ausgelesen wird */
+.image-scan-line {
+  position: absolute;
+  inset: 0;
+  border-bottom: 3px solid #facc15;
+  background: linear-gradient(to top, rgb(250 204 21 / 0.35), transparent 35%);
+  animation: image-scan 2.2s ease-in-out infinite alternate;
+}
+@keyframes image-scan {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-scan-line { animation: none; background: none; }
+}
+
 /* Print Styles for Coach Cockpit */
 @media print {
   body {
