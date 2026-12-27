@@ -348,28 +348,39 @@ async function startServer() {
 
   if (process.env.NODE_ENV !== "production") {
     const disableHmr = process.env.DISABLE_HMR === "true";
+    let viteInitError: unknown = null;
     // Start Vite initialization in parallel with binding port 3000 so health checks
     // succeed immediately on cold boot, and share httpServer instead of opening port 24678.
     const viteReady = createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        hmr: disableHmr ? false : { server: httpServer },
-        ...(disableHmr ? { ws: false } : {}),
+        hmr: !disableHmr,
+        ws: disableHmr ? false : { server: httpServer },
       },
       appType: "spa",
-    }).then((vite) => {
-      viteServer = vite;
-      return vite;
-    });
+    })
+      .then((vite) => {
+        viteServer = vite;
+        return vite;
+      })
+      .catch((err) => {
+        viteInitError = err;
+        console.error("[vite] Failed to initialize dev middleware:", err);
+        return null;
+      });
 
     app.use((req, res, next) => {
       if (viteServer) {
         return viteServer.middlewares(req, res, next);
       }
-      viteReady
-        .then((vite) => vite.middlewares(req, res, next))
-        .catch(next);
+      if (viteInitError) {
+        return next(viteInitError);
+      }
+      viteReady.then((vite) => {
+        if (!vite) return next(viteInitError || new Error("Vite server unavailable"));
+        return vite.middlewares(req, res, next);
+      });
     });
   } else {
     const distPath = path.join(process.cwd(), "dist");
@@ -379,12 +390,19 @@ async function startServer() {
     });
   }
 
+  httpServer.on("error", (err) => {
+    console.error("HTTP server error:", err);
+    process.exit(1);
+  });
+
   httpServer.listen(PORT, HOST, () => {
     console.log(`Server running on http://${HOST}:${PORT}`);
     securityBanner();
   });
 
   const shutdown = () => {
+    const forceExit = setTimeout(() => process.exit(0), 1000);
+    forceExit.unref();
     httpServer.close(() => {
       if (viteServer) {
         viteServer.close().finally(() => process.exit(0));
@@ -392,6 +410,7 @@ async function startServer() {
         process.exit(0);
       }
     });
+    httpServer.closeAllConnections?.();
   };
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
